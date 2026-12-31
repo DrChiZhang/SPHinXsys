@@ -3,6 +3,8 @@
 #include "base_particles.hpp"
 #include "vector_functions.h"
 
+#include <stdexcept>
+
 #ifdef max
 #undef max
 #endif
@@ -142,8 +144,7 @@ Matd NeoHookeanSolidIncompressible::StressPK2(Matd &F, size_t index_i)
 Matd NeoHookeanSolidIncompressible::
     StressCauchy(Matd &almansi_strain, size_t index_i)
 {
-    // TODO: implement
-    return {};
+    throw std::logic_error("NeoHookeanSolidIncompressible::StressCauchy is not implemented!");
 }
 //=================================================================================================//
 Real NeoHookeanSolidIncompressible::VolumetricKirchhoff(Real J)
