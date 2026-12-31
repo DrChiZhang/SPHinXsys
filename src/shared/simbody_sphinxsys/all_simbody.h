@@ -33,5 +33,4 @@
 #include "simbody_middle.h"
 #include "simtk_wrapper.h"
 #include "state_engine.h"
-#include "xml_engine.h"
 #endif // ALL_SIMBODY_H

@@ -204,23 +204,23 @@ void RegressionTestTimeAverage<ObserveMethodType>::readMeanVarianceFromXml()
 {
     if (this->number_of_run_ > 1)
     {
-        mean_variance_xml_engine_in_.loadXmlFile(mean_variance_filefullpath_);
-        SimTK::Xml::Element meanvalue_element = mean_variance_xml_engine_in_.getChildElement("MeanValue_Element");
-        SimTK::Xml::element_iterator ele_ite_mean_ = meanvalue_element.element_begin();
-        for (; ele_ite_mean_ != meanvalue_element.element_end(); ++ele_ite_mean_)
+        mean_variance_xml_parser_in_.loadXmlFile(mean_variance_filefullpath_);
+        TinyXMLElement *meanvalue_element = mean_variance_xml_parser_in_.findElement(mean_variance_xml_parser_in_.first_element_, "MeanValue_Element");
+        TinyXMLElement *ele_ite_mean_ = meanvalue_element->FirstChildElement();
+        for (; ele_ite_mean_ != nullptr; ele_ite_mean_ = ele_ite_mean_->NextSiblingElement())
             for (int k = 0; k != this->observation_; ++k)
             {
                 std::string attribute_name = this->quantity_name_ + "_" + std::to_string(k);
-                mean_variance_xml_engine_in_.getRequiredAttributeValue(ele_ite_mean_, attribute_name, meanvalue_[k]);
+                mean_variance_xml_parser_in_.queryAttributeValue(ele_ite_mean_, attribute_name, meanvalue_[k]);
             }
 
-        SimTK::Xml::Element variance_element = mean_variance_xml_engine_in_.getChildElement("Variance_Element");
-        SimTK::Xml::element_iterator ele_ite_variance = variance_element.element_begin();
-        for (; ele_ite_variance != variance_element.element_end(); ++ele_ite_variance)
+        TinyXMLElement *variance_element = mean_variance_xml_parser_in_.findElement(mean_variance_xml_parser_in_.first_element_, "Variance_Element");
+        TinyXMLElement *ele_ite_variance = variance_element->FirstChildElement();
+        for (; ele_ite_variance != nullptr; ele_ite_variance = ele_ite_variance->NextSiblingElement())
             for (int k = 0; k != this->observation_; ++k)
             {
                 std::string attribute_name = this->quantity_name_ + "_" + std::to_string(k);
-                mean_variance_xml_engine_in_.getRequiredAttributeValue(ele_ite_variance, attribute_name, variance_[k]);
+                mean_variance_xml_parser_in_.queryAttributeValue(ele_ite_variance, attribute_name, variance_[k]);
             }
     }
 }
@@ -281,25 +281,25 @@ void RegressionTestTimeAverage<ObserveMethodType>::updateMeanVariance()
 template <class ObserveMethodType>
 void RegressionTestTimeAverage<ObserveMethodType>::writeMeanVarianceToXml()
 {
-    mean_variance_xml_engine_out_.addElementToXmlDoc("MeanValue_Element");
-    SimTK::Xml::Element meanvalue_element = mean_variance_xml_engine_out_.getChildElement("MeanValue_Element");
-    mean_variance_xml_engine_out_.addChildToElement(meanvalue_element, "Snapshot_MeanValue");
+    mean_variance_xml_parser_out_.addNewElement(mean_variance_xml_parser_out_.first_element_, "MeanValue_Element");
+    TinyXMLElement *meanvalue_element = mean_variance_xml_parser_out_.findElement(mean_variance_xml_parser_out_.first_element_, "MeanValue_Element");
+    mean_variance_xml_parser_out_.addNewElement(meanvalue_element, "Snapshot_MeanValue");
     for (int k = 0; k != this->observation_; ++k)
     {
-        SimTK::Xml::element_iterator ele_ite_mean = meanvalue_element.element_begin();
+        TinyXMLElement *ele_ite_mean = meanvalue_element->FirstChildElement();
         std::string attribute_name = this->quantity_name_ + "_" + std::to_string(k);
-        mean_variance_xml_engine_out_.setAttributeToElement(ele_ite_mean, attribute_name, meanvalue_new_[k]);
+        mean_variance_xml_parser_out_.setAttributeToElement(ele_ite_mean, attribute_name, meanvalue_new_[k]);
     }
-    mean_variance_xml_engine_out_.addElementToXmlDoc("Variance_Element");
-    SimTK::Xml::Element variance_element = mean_variance_xml_engine_out_.getChildElement("Variance_Element");
-    mean_variance_xml_engine_out_.addChildToElement(variance_element, "Snapshot_Variance");
+    mean_variance_xml_parser_out_.addNewElement(mean_variance_xml_parser_out_.first_element_, "Variance_Element");
+    TinyXMLElement *variance_element = mean_variance_xml_parser_out_.findElement(mean_variance_xml_parser_out_.first_element_, "Variance_Element");
+    mean_variance_xml_parser_out_.addNewElement(variance_element, "Snapshot_Variance");
     for (int k = 0; k != this->observation_; ++k)
     {
-        SimTK::Xml::element_iterator ele_ite_variance = variance_element.element_begin();
+        TinyXMLElement *ele_ite_variance = variance_element->FirstChildElement();
         std::string attribute_name = this->quantity_name_ + "_" + std::to_string(k);
-        mean_variance_xml_engine_out_.setAttributeToElement(ele_ite_variance, attribute_name, variance_new_[k]);
+        mean_variance_xml_parser_out_.setAttributeToElement(ele_ite_variance, attribute_name, variance_new_[k]);
     }
-    mean_variance_xml_engine_out_.writeToXmlFile(mean_variance_filefullpath_);
+    mean_variance_xml_parser_out_.writeToXmlFile(mean_variance_filefullpath_);
 }
 //=================================================================================================//
 template <class ObserveMethodType>

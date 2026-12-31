@@ -46,8 +46,8 @@ class RegressionTestDynamicTimeWarping : public RegressionTestTimeAverage<Observ
 
   protected:
     std::string dtw_distance_filefullpath_; /* the path for DTW distance. */
-    XmlEngine dtw_distance_xml_engine_in_;  /* xml engine for dtw distance input. */
-    XmlEngine dtw_distance_xml_engine_out_; /* xml engine for dtw distance output. */
+    XmlParser dtw_distance_xml_parser_in_;  /* xml engine for dtw distance input. */
+    XmlParser dtw_distance_xml_parser_out_; /* xml engine for dtw distance output. */
 
     StdVec<Real> dtw_distance_, dtw_distance_new_; /* the container of DTW distance between each pairs. */
 
@@ -69,8 +69,8 @@ class RegressionTestDynamicTimeWarping : public RegressionTestTimeAverage<Observ
     template <typename... Args>
     explicit RegressionTestDynamicTimeWarping(Args &&...args)
         : RegressionTestTimeAverage<ObserveMethodType>(std::forward<Args>(args)...),
-          dtw_distance_xml_engine_in_("dtw_distance_xml_engine_in", "dtw_distance"),
-          dtw_distance_xml_engine_out_("dtw_distance_xml_engine_out", "dtw_distance")
+          dtw_distance_xml_parser_in_("dtw_distance_xml_parser_in", "dtw_distance"),
+          dtw_distance_xml_parser_out_("dtw_distance_xml_parser_out", "dtw_distance")
     {
         dtw_distance_filefullpath_ = this->input_folder_path_ + "/" +
                                      this->dynamics_identifier_name_ + "_" + this->quantity_name_ + "_dtwdistance.xml";

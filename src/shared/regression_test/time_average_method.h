@@ -46,8 +46,8 @@ class RegressionTestTimeAverage : public RegressionTestBase<ObserveMethodType>
     int snapshot_for_converged_;             /* the index of the steady converged starting point. */
     std::string mean_variance_filefullpath_; /* the file name for mean and variance. (.xml) */
     std::string filefullpath_filter_output_; /* the file name for filtered output. */
-    XmlEngine mean_variance_xml_engine_in_;  /* xml engine for mean and variance input. */
-    XmlEngine mean_variance_xml_engine_out_; /* xml engine for mean and variance output. */
+    XmlParser mean_variance_xml_parser_in_;  /* xml engine for mean and variance input. */
+    XmlParser mean_variance_xml_parser_out_; /* xml engine for mean and variance output. */
 
     VariableType threshold_mean_, threshold_variance_; /* the container of threshold value for mean and variance. */
     StdVec<VariableType> meanvalue_, meanvalue_new_;   /* the container of (new) meanvalue. */
@@ -71,8 +71,8 @@ class RegressionTestTimeAverage : public RegressionTestBase<ObserveMethodType>
     template <typename... Args>
     explicit RegressionTestTimeAverage(Args &&...args)
         : RegressionTestBase<ObserveMethodType>(std::forward<Args>(args)...),
-          mean_variance_xml_engine_in_("mean_variance_xml_engine_in_", "meanvariance"),
-          mean_variance_xml_engine_out_("mean_variance_xml_engine_out_", "meanvariance")
+          mean_variance_xml_parser_in_("mean_variance_xml_parser_in_", "meanvariance"),
+          mean_variance_xml_parser_out_("mean_variance_xml_parser_out_", "meanvariance")
     {
         mean_variance_filefullpath_ = this->input_folder_path_ + "/" +
                                       this->dynamics_identifier_name_ + "_" + this->quantity_name_ +

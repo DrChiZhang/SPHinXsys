@@ -35,6 +35,8 @@
 #include <cassert>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -51,7 +53,8 @@ namespace SPH
 // Eigen::IOFormat HeavyFmt(Eigen::FullPrecision, 0, ", ", ";\n", "[", "]", "[", "]");
 
 using TinyXMLElement = tinyxml2::XMLElement;
-constexpr int OutputPrecision = std::numeric_limits<Real>::digits10;
+/** Enough digits to recover exactly the same floating-point value from the text. */
+constexpr int OutputPrecision = std::numeric_limits<Real>::max_digits10;
 
 template <typename DataType>
 std::string DataToString(const DataType &value)
@@ -85,44 +88,44 @@ void StringToData(std::string &value_str, DataType &value)
     std::istringstream(value_str) >> value;
 }
 
-template <int DIMENSION, auto... Rest>
-void StringToData(std::string &value_str, Eigen::Matrix<Real, DIMENSION, 1, Rest...> &value)
+/**
+ * Read the entries of a vector or matrix (row by row), separated by commas or white spaces.
+ * Brackets are ignored, so that "~[x,y,z]", as in the files written with Simbody, is also accepted.
+ */
+inline void StringToEntries(const std::string &value_str, Real *entries, int number_of_entries)
 {
-    std::vector<Real> temp;
-    temp.resize(DIMENSION);
-    std::istringstream value_stream(value_str);
-
+    const char *separators = "~[](), \t\r\n";
+    const char *position = value_str.c_str();
     int i = 0;
-    for (std::string line; std::getline(value_stream, line, ',');)
+    for (position += std::strspn(position, separators); *position != '\0';
+         position += std::strspn(position, separators))
     {
-        temp[i] = std::stod(line);
-        i++;
+        char *end = nullptr;
+        const Real entry = static_cast<Real>(std::strtod(position, &end));
+        if (end == position || i == number_of_entries)
+            break;
+        entries[i++] = entry;
+        position = end;
     }
-    assert(i == DIMENSION);
 
-    for (int j = 0; j != DIMENSION; j++)
-        value[j] = temp[j];
+    if (i != number_of_entries || *position != '\0')
+    {
+        std::cout << "\n Error: \"" << value_str << "\" does not have exactly "
+                  << number_of_entries << " numbers." << std::endl;
+        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
+        exit(1);
+    }
 }
 
 template <int DIMENSION1, int DIMENSION2, auto... Rest>
 void StringToData(std::string &value_str, Eigen::Matrix<Real, DIMENSION1, DIMENSION2, Rest...> &value)
 {
-    std::vector<Real> temp;
-    temp.resize(DIMENSION1 * DIMENSION2);
-    std::istringstream value_stream(value_str);
-
-    int i = 0;
-    for (std::string line; std::getline(value_stream, line, ',');)
-    {
-        temp[i] = std::stod(line);
-        i++;
-    }
-
-    assert(i == DIMENSION1 * DIMENSION2);
+    Real entries[DIMENSION1 * DIMENSION2];
+    StringToEntries(value_str, entries, DIMENSION1 * DIMENSION2);
 
     for (int j = 0; j != DIMENSION1; j++)
         for (int k = 0; k != DIMENSION2; k++)
-            value(j, k) = temp[j * DIMENSION2 + k];
+            value(j, k) = entries[j * DIMENSION2 + k];
 }
 
 /**
@@ -317,32 +320,15 @@ class XmlParser
     template <typename T>
     void queryAttributeValue(TinyXMLElement *base_ele, const std::string &attrib_name, T &value)
     {
-        const char *value_char = 0;
-        base_ele->QueryAttribute(attrib_name.c_str(), &value_char);
+        const char *value_char = base_ele == nullptr ? nullptr : base_ele->Attribute(attrib_name.c_str());
+        if (value_char == nullptr)
+        {
+            std::cout << "\n Error: attribute " << attrib_name << " not found in xml "
+                      << (base_ele == nullptr ? xml_name_ : getElementTag(base_ele)) << "." << std::endl;
+            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
+            exit(1);
+        }
         std::string value_str(value_char);
-
-        StringToData(value_str, value);
-    };
-
-    template <int DIMENSION, auto... Rest>
-    void queryAttributeValue(TinyXMLElement *base_ele, const std::string &attrib_name,
-                             Eigen::Matrix<Real, DIMENSION, 1, Rest...> &value)
-    {
-        const char *value_char = 0;
-        base_ele->QueryAttribute(attrib_name.c_str(), &value_char);
-        std::string value_str(value_char);
-
-        StringToData(value_str, value);
-    };
-
-    template <int DIMENSION, auto... Rest>
-    void queryAttributeValue(TinyXMLElement *base_ele, const std::string &attrib_name,
-                             Eigen::Matrix<Real, DIMENSION, DIMENSION, Rest...> &value)
-    {
-        const char *value_char = 0;
-        base_ele->QueryAttribute(attrib_name.c_str(), &value_char);
-        std::string value_str(value_char);
-
         StringToData(value_str, value);
     };
 };

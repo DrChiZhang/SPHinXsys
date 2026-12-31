@@ -46,7 +46,7 @@
 #include <string>
 
 #include "simbody_middle.h"
-#include "xml_engine.h"
+#include "xml_parser.h"
 namespace SPH
 {
 
@@ -55,7 +55,7 @@ class SPHSystem; // forward declaration
 class SimbodyStateEngine
 {
   protected:
-    XmlEngine simbody_xml_engine_;
+    XmlParser simbody_xml_parser_;
     void resizeXmlDocForSimbody(size_t input_size);
 
     /**

@@ -74,14 +74,14 @@ void RegressionTestDynamicTimeWarping<ObserveMethodType>::readDTWDistanceFromXml
 {
     if (this->number_of_run_ > 1)
     {
-        dtw_distance_xml_engine_in_.loadXmlFile(dtw_distance_filefullpath_);
-        SimTK::Xml::Element element_name_dtw_distance = dtw_distance_xml_engine_in_.root_element_;
-        SimTK::Xml::element_iterator ele_ite = element_name_dtw_distance.element_begin();
-        for (; ele_ite != element_name_dtw_distance.element_end(); ++ele_ite)
+        dtw_distance_xml_parser_in_.loadXmlFile(dtw_distance_filefullpath_);
+        TinyXMLElement *element_name_dtw_distance = dtw_distance_xml_parser_in_.first_element_;
+        TinyXMLElement *ele_ite = element_name_dtw_distance->FirstChildElement();
+        for (; ele_ite != nullptr; ele_ite = ele_ite->NextSiblingElement())
             for (int k = 0; k != this->observation_; ++k)
             {
                 std::string attribute_name = this->quantity_name_ + "_" + std::to_string(k);
-                dtw_distance_xml_engine_in_.getRequiredAttributeValue(ele_ite, attribute_name, dtw_distance_[k]);
+                dtw_distance_xml_parser_in_.queryAttributeValue(ele_ite, attribute_name, dtw_distance_[k]);
             }
     }
 };
@@ -104,15 +104,15 @@ void RegressionTestDynamicTimeWarping<ObserveMethodType>::updateDTWDistance()
 template <class ObserveMethodType>
 void RegressionTestDynamicTimeWarping<ObserveMethodType>::writeDTWDistanceToXml()
 {
-    SimTK::Xml::Element DTWElement = dtw_distance_xml_engine_out_.root_element_;
-    dtw_distance_xml_engine_out_.addChildToElement(DTWElement, "DTWDistance");
-    SimTK::Xml::element_iterator ele_ite = DTWElement.element_begin();
+    TinyXMLElement *DTWElement = dtw_distance_xml_parser_out_.first_element_;
+    dtw_distance_xml_parser_out_.addNewElement(DTWElement, "DTWDistance");
+    TinyXMLElement *ele_ite = DTWElement->FirstChildElement();
     for (int k = 0; k != this->observation_; ++k)
     {
         std::string attribute_name = this->quantity_name_ + "_" + std::to_string(k);
-        dtw_distance_xml_engine_out_.setAttributeToElement(ele_ite, attribute_name, dtw_distance_new_[k]);
+        dtw_distance_xml_parser_out_.setAttributeToElement(ele_ite, attribute_name, dtw_distance_new_[k]);
     }
-    dtw_distance_xml_engine_out_.writeToXmlFile(dtw_distance_filefullpath_);
+    dtw_distance_xml_parser_out_.writeToXmlFile(dtw_distance_filefullpath_);
 };
 //=================================================================================================//
 template <class ObserveMethodType>

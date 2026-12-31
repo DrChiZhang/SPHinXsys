@@ -31,7 +31,7 @@
 
 #include "all_io.h"
 #include "all_physical_dynamics.h"
-#include "xml_engine.h"
+#include "xml_parser.h"
 
 namespace SPH
 {
@@ -62,9 +62,9 @@ class RegressionTestBase : public ObserveMethodType
 
     bool generate_regression_data_; /*< the flag to generate regression data. */
 
-    XmlEngine result_xml_engine_in_;  /*< xml engine for input result. */
-    XmlEngine result_xml_engine_out_; /*< xml engine for output result. */
-                                      /*< the XmlEngine can operate the node name and elements in xml memory. */
+    XmlParser result_xml_parser_in_;  /*< xml engine for input result. */
+    XmlParser result_xml_parser_out_; /*< xml engine for output result. */
+                                      /*< the XmlParser can operate the node name and elements in xml memory. */
 
     StdVec<std::string> element_tag_;             /*< the container of the tag of current result. */
     BiVector<VariableType> current_result_;       /*< the container of current run result stored as snapshot * observation. */
@@ -84,15 +84,15 @@ class RegressionTestBase : public ObserveMethodType
     int label_for_repeat_;       /*< the label used stable convergence (several convergence). */
 
     template <typename T>
-    void writeDataToXmlMemory(XmlEngine &xml_engine, SimTK::Xml::Element &element, const BiVector<T> &quantity,
+    void writeDataToXmlMemory(XmlParser &xml_parser, TinyXMLElement *element, const BiVector<T> &quantity,
                               int snapshot, int observation, const std::string &quantity_name, StdVec<std::string> &element_tag);
     template <typename T>
-    void writeDataToXmlMemory(XmlEngine &xml_engine, SimTK::Xml::Element &element,
+    void writeDataToXmlMemory(XmlParser &xml_parser, TinyXMLElement *element,
                               std::string element_name, int k, const T &quantity, const std::string &quantity_name);
     template <typename T>
-    void readDataFromXmlMemory(XmlEngine &xml_engine, SimTK::Xml::Element &element,
+    void readDataFromXmlMemory(XmlParser &xml_parser, TinyXMLElement *element,
                                int k, BiVector<T> &result_container, const std::string &quantity_name);
-    void readTagFromXmlMemory(SimTK::Xml::Element &element, StdVec<std::string> &element_tag);
+    void readTagFromXmlMemory(TinyXMLElement *element, StdVec<std::string> &element_tag);
 
   public:
     template <typename... Args>
