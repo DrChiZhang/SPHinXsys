@@ -142,6 +142,7 @@ class UpdateRelation<ExecutionPolicy, Inner<Parameters...>>
         void clearNeighborSize(UnsignedInt source_index);
         void incrementNeighborSize(UnsignedInt source_index);
         void updateNeighborList(UnsignedInt source_index);
+        void sortNeighborList(UnsignedInt source_index);
 
       protected:
         Vecd *src_pos_;

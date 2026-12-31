@@ -73,6 +73,13 @@ void UpdateCellLinkedList<ExecutionPolicy, DynamicsIdentifier>::ComputingKernel:
 }
 //=================================================================================================//
 template <class ExecutionPolicy, typename DynamicsIdentifier>
+void UpdateCellLinkedList<ExecutionPolicy, DynamicsIdentifier>::ComputingKernel::
+    sortCellList(UnsignedInt cell_index)
+{
+    sortShortIndexList(particle_index_ + cell_offset_[cell_index], current_list_size_[cell_index]);
+}
+//=================================================================================================//
+template <class ExecutionPolicy, typename DynamicsIdentifier>
 void UpdateCellLinkedList<ExecutionPolicy, DynamicsIdentifier>::exec(Real dt)
 {
     UnsignedInt total_real_particles = this->particles_->TotalRealParticles();
@@ -101,6 +108,14 @@ void UpdateCellLinkedList<ExecutionPolicy, DynamicsIdentifier>::exec(Real dt)
                  IndexRange(0, total_real_particles),
                  [=](size_t i)
                  { computing_kernel->updateCellList(i); });
+
+    if constexpr (is_deterministic)
+    {
+        particle_for(ExecutionPolicy{},
+                     IndexRange(0, number_of_cells_),
+                     [=](size_t i)
+                     { computing_kernel->sortCellList(i); });
+    }
     this->logger_->debug("UpdateCellLinkedList: updateCellList done at {}.",
                          this->sph_body_->Name());
 }

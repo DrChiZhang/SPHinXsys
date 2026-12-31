@@ -29,6 +29,7 @@
 #ifndef PARTICLE_ITERATORS_CK_H
 #define PARTICLE_ITERATORS_CK_H
 
+#include "algorithm_primitive.h"
 #include "loop_range.h"
 #include "sphinxsys_tbb.h"
 #include "tbb/parallel_reduce.h"
@@ -79,19 +80,30 @@ ReturnType particle_reduce(const LoopRangeCK<ParallelPolicy, Identifier> &loop_r
                            ReturnType temp, const UnaryFunc &unary_func)
 {
     Operation operation;
-    return tbb::parallel_reduce(
-        IndexRange(0, loop_range.LoopBound()), temp,
-        [&](const IndexRange &r, ReturnType temp0) -> ReturnType
+    auto reduce_range = [&](const IndexRange &r, ReturnType temp0) -> ReturnType
+    {
+        for (size_t i = r.begin(); i != r.end(); ++i)
         {
-				for (size_t i = r.begin(); i != r.end(); ++i)
-				{
-					temp0 = operation(temp0, loop_range.computeUnit(temp, operation, unary_func, i));
-				}
-				return temp0; },
-        [&](const ReturnType &x, const ReturnType &y) -> ReturnType
-        {
-            return operation(x, y);
-        });
+            temp0 = operation(temp0, loop_range.computeUnit(temp, operation, unary_func, i));
+        }
+        return temp0;
+    };
+    auto join = [&](const ReturnType &x, const ReturnType &y) -> ReturnType
+    {
+        return operation(x, y);
+    };
+
+    if constexpr (is_deterministic)
+    {
+        // The range is split independently of the number of threads.
+        constexpr size_t grain_size = 1024;
+        return tbb::parallel_deterministic_reduce(
+            IndexRange(0, loop_range.LoopBound(), grain_size), temp, reduce_range, join);
+    }
+    else
+    {
+        return tbb::parallel_reduce(IndexRange(0, loop_range.LoopBound()), temp, reduce_range, join);
+    }
 };
 } // namespace SPH
 #endif // PARTICLE_ITERATORS_CK_H

@@ -16,6 +16,8 @@ option(SPHINXSYS_USE_VTK "Build using VTK library for writing VTP/VTU files" OFF
 option(SPHINXSYS_USE_SYCL "Build using SYCL acceleration or not" OFF)
 option(SPHINXSYS_USE_ONEDPL "Build with One DPL for exclusive scan and particle sorting" ON)
 
+option(SPHINXSYS_DETERMINISTIC "Make CK results independent of thread scheduling and thread number" OFF)
+
 # ------ Global properties (Some cannot be set on INTERFACE targets)
 set(CMAKE_VERBOSE_MAKEFILE OFF CACHE BOOL "Enable verbose compilation commands for Makefile and Ninja" FORCE) # Extra fluff needed for Ninja: https://github.com/ninja-build/ninja/issues/900
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # Generate `compile_commands.json` file which is necessary for code completioner, static analyzer, etc
@@ -122,6 +124,7 @@ add_library(sphinxsys_lib INTERFACE)
 target_link_libraries(sphinxsys_lib INTERFACE sphinxsys_core) 
 target_compile_definitions(sphinxsys_lib INTERFACE SPHINXSYS_USE_SYCL=$<BOOL:${SPHINXSYS_USE_SYCL}>)
 target_compile_definitions(sphinxsys_lib INTERFACE SPHINXSYS_USE_ONEDPL=$<BOOL:${SPHINXSYS_USE_ONEDPL}>)
+target_compile_definitions(sphinxsys_lib INTERFACE SPHINXSYS_DETERMINISTIC=$<BOOL:${SPHINXSYS_DETERMINISTIC}>)
 
 if(SPHINXSYS_USE_SYCL)
     set(SPHINXSYS_USE_SYCL ON)

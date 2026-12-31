@@ -198,6 +198,27 @@ struct QuickSortBody
 
 namespace SPH
 {
+#if SPHINXSYS_DETERMINISTIC
+inline constexpr bool is_deterministic = true;
+#else
+inline constexpr bool is_deterministic = false;
+#endif
+
+/** Sort a short index list in place. Also used within device kernels. */
+inline void sortShortIndexList(UnsignedInt *first, UnsignedInt size)
+{
+    for (UnsignedInt i = 1; i < size; ++i)
+    {
+        const UnsignedInt index = first[i];
+        UnsignedInt j = i;
+        for (; j != 0 && first[j - 1] > index; --j)
+        {
+            first[j] = first[j - 1];
+        }
+        first[j] = index;
+    }
+}
+
 struct CompareSequence
 {
     bool operator()(const size_t &x, const size_t &y) const

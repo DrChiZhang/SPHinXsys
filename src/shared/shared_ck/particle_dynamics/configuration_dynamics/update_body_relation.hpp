@@ -105,6 +105,13 @@ void UpdateRelation<ExecutionPolicy, Inner<Parameters...>>::
 }
 //=================================================================================================//
 template <class ExecutionPolicy, typename... Parameters>
+void UpdateRelation<ExecutionPolicy, Inner<Parameters...>>::
+    InteractKernel::sortNeighborList(UnsignedInt src_index)
+{
+    sortShortIndexList(this->neighbor_index_ + this->particle_offset_[src_index], neighbor_size_[src_index]);
+}
+//=================================================================================================//
+template <class ExecutionPolicy, typename... Parameters>
 void UpdateRelation<ExecutionPolicy, Inner<Parameters...>>::exec(Real dt)
 {
     UnsignedInt total_real_particles = this->particles_->TotalRealParticles();
@@ -148,6 +155,14 @@ void UpdateRelation<ExecutionPolicy, Inner<Parameters...>>::exec(Real dt)
                  IndexRange(0, total_real_particles),
                  [=](size_t i)
                  { computing_kernel->updateNeighborList(i); });
+
+    if constexpr (is_deterministic)
+    {
+        particle_for(ex_policy_,
+                     IndexRange(0, total_real_particles),
+                     [=](size_t i)
+                     { computing_kernel->sortNeighborList(i); });
+    }
 
     this->logger_->debug("UpdateCellLinkedList: updateNeighborList done at {} for Relation {}.",
                          this->sph_body_->Name(), type_name<Inner<Parameters...>>());
