@@ -74,31 +74,15 @@ void TriangleMeshShape::writTriangleMeshShapeToVtp(Transform transform, Real sca
     out_file.close();
 }
 //=================================================================================================//
-void TriangleMeshShape::initializeFromPolygonalMesh(const SimTK::PolygonalMesh &poly_mesh)
+void TriangleMeshShape::initializeFromMeshData(const TriangleMeshData &mesh_data, const Vec3d &translation)
 {
-    SimTK::ContactGeometry::TriangleMesh triangle_mesh(poly_mesh);
-    if (!SimTK::ContactGeometry::TriangleMesh::isInstance(triangle_mesh))
+    vertices_.reserve(mesh_data.vertices_.size());
+    for (const auto &vertex : mesh_data.vertices_)
     {
-        std::cout << "\n Error the triangle mesh is not valid" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        throw;
+        const Eigen::Vector3d position = vertex + translation.cast<double>();
+        vertices_.push_back({Real(position[0]), Real(position[1]), Real(position[2])});
     }
-
-    vertices_.reserve(triangle_mesh.getNumVertices());
-    for (int i = 0; i < triangle_mesh.getNumVertices(); i++)
-    {
-        const auto &p = triangle_mesh.getVertexPosition(i);
-        vertices_.push_back({Real(p[0]), Real(p[1]), Real(p[2])});
-    }
-
-    faces_.reserve(triangle_mesh.getNumFaces());
-    for (int i = 0; i < triangle_mesh.getNumFaces(); i++)
-    {
-        auto f1 = triangle_mesh.getFaceVertex(i, 0);
-        auto f2 = triangle_mesh.getFaceVertex(i, 1);
-        auto f3 = triangle_mesh.getFaceVertex(i, 2);
-        faces_.push_back({f1, f2, f3});
-    }
+    faces_ = mesh_data.faces_;
     triangle_mesh_distance_.construct(vertices_, faces_);
 }
 //=================================================================================================//
@@ -146,8 +130,8 @@ Vecd TriangleMeshShape::findClosestPoint(const Vecd &probe_point)
 BoundingBoxd TriangleMeshShape::findBounds()
 {
     // initial reference values
-    Vec3d lower_bound = SimTKToEigen(SimTKVec3(MaxReal));
-    Vec3d upper_bound = SimTKToEigen(SimTKVec3(MinReal));
+    Vec3d lower_bound = MaxReal * Vec3d::Ones();
+    Vec3d upper_bound = MinReal * Vec3d::Ones();
     for (size_t i = 0; i != vertices_.size(); ++i)
     {
         Vec3d vertex_position = Vec3d(vertices_[i][0], vertices_[i][1], vertices_[i][2]);
@@ -164,10 +148,7 @@ TriangleMeshShapeBrick::TriangleMeshShapeBrick(Vecd halfsize, int resolution, Ve
                                                const std::string &shape_name)
     : TriangleMeshShape(shape_name)
 {
-    SimTK::PolygonalMesh poly_mesh = SimTK::PolygonalMesh::createBrickMesh(
-        SimTKVec3(halfsize[0], halfsize[1], halfsize[2]), resolution);
-    initializeFromPolygonalMesh(
-        poly_mesh.transformMesh(SimTKVec3(translation[0], translation[1], translation[2])));
+    initializeFromMeshData(generateBrickMesh(halfsize.cast<double>(), resolution), translation);
 }
 //=================================================================================================//
 TriangleMeshShapeBrick::TriangleMeshShapeBrick(
@@ -179,9 +160,7 @@ TriangleMeshShapeSphere::TriangleMeshShapeSphere(Real radius, int resolution, Ve
                                                  const std::string &shape_name)
     : TriangleMeshShape(shape_name)
 {
-    SimTK::PolygonalMesh poly_mesh = SimTK::PolygonalMesh::createSphereMesh(radius, resolution);
-    initializeFromPolygonalMesh(
-        poly_mesh.transformMesh(SimTKVec3(translation[0], translation[1], translation[2])));
+    initializeFromMeshData(generateSphereMesh(radius, resolution), translation);
 }
 //=================================================================================================//
 TriangleMeshShapeCylinder::TriangleMeshShapeCylinder(
@@ -189,10 +168,7 @@ TriangleMeshShapeCylinder::TriangleMeshShapeCylinder(
     Vecd translation, const std::string &shape_name)
     : TriangleMeshShape(shape_name)
 {
-    SimTK::PolygonalMesh poly_mesh =
-        SimTK::PolygonalMesh::createCylinderMesh(SimTK::UnitVec3(axis[0], axis[1], axis[2]), radius, halflength, resolution);
-    initializeFromPolygonalMesh(
-        poly_mesh.transformMesh(SimTKVec3(translation[0], translation[1], translation[2])));
+    initializeFromMeshData(generateCylinderMesh(axis.cast<double>(), radius, halflength, resolution), translation);
 }
 //=================================================================================================//
 TriangleMeshShapeSTL::TriangleMeshShapeSTL(const std::string &file_name, const Transform &transform,

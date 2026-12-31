@@ -32,8 +32,8 @@
 
 #include "TriangleMeshDistance.h"
 #include "base_geometry.h"
-#include "simtk_wrapper.h"
 #include "stl_reader.h"
+#include "triangle_mesh_generator.h"
 
 #include <filesystem>
 #include <fstream>
@@ -66,14 +66,14 @@ class TriangleMeshShape : public Shape
     StdVec<std::array<Real, 3>> vertices_;
     StdVec<std::array<int, 3>> faces_;
     tmd::TriangleMeshDistance triangle_mesh_distance_;
-    void initializeFromPolygonalMesh(const SimTK::PolygonalMesh &poly_mesh);
+    void initializeFromMeshData(const TriangleMeshData &mesh_data, const Vec3d &translation);
     void initializeFromSTLMesh(const std::string &file_path_name,
                                const Transform &transform, Real scale_factor);
 };
 
 /**
  * @class TriangleMeshShapeBrick
- * @brief Generate a brick triangle mesh using SIMBODy default shape.
+ * @brief Generate a brick triangle mesh.
  */
 class TriangleMeshShapeBrick : public TriangleMeshShape
 {
@@ -95,7 +95,7 @@ class TriangleMeshShapeBrick : public TriangleMeshShape
 
 /**
  * @class TriangleMeshShapeSphere
- * @brief Generate a sphere triangle mesh using SIMBODy default shape.
+ * @brief Generate a sphere triangle mesh.
  */
 class TriangleMeshShapeSphere : public TriangleMeshShape
 {
@@ -107,7 +107,7 @@ class TriangleMeshShapeSphere : public TriangleMeshShape
 
 /**
  * @class TriangleMeshShapeCylinder
- * @brief Generate a cylinder triangle mesh using SIMBODy default shape.
+ * @brief Generate a cylinder triangle mesh.
  */
 class TriangleMeshShapeCylinder : public TriangleMeshShape
 {
