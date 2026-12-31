@@ -49,7 +49,7 @@ SolidBodyPartForSimbodyCK::
         Vec3d particle_position = upgradeToVec3d(pos_[index_i]);
         Real particle_volume = Vol_[index_i];
 
-        Vec3d displacement = particle_position - mass_moment;
+        Vec3d displacement = particle_position - initial_mass_center_;
 
         total_inertia_moments[0] +=
             particle_volume * (displacement[1] * displacement[1] + displacement[2] * displacement[2]);
@@ -272,7 +272,7 @@ std::string SimbodySystem::createRigidBody(SolidBodyPartForSimbodyCK &simbody_pa
     std::string part_name = simbody_part.Name();
     config_manager_.addEntity<SolidBodyPartForSimbodyCK>(part_name, &simbody_part);
     SimTK::MassProperties mass_properties(
-        simbody_part.getTotalMass(), EigenToSimTK(simbody_part.getInitialMassCenter()),
+        simbody_part.getTotalMass(), SimTK::Vec3(0), // the body frame is located at the mass center
         SimTK::UnitInertia(EigenToSimTK(simbody_part.getInertiaMoments()),
                            EigenToSimTK(simbody_part.getInertiaProducts())));
     impl_->createRigidBody(part_name, mass_properties);
