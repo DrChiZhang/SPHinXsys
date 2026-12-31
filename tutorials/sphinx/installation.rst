@@ -77,6 +77,8 @@ The following block will install the direct dependencies required by SPHinXsys i
 
 Note that, some libraries can be installed simply by apt install, such as eigen3, tbb and boost.
 It seems that only the simbody and gtest should be installed by using vcpkg.
+Simbody is optional. It is only necessary for chains of rigid bodies and the CPU-only cases coupled with Simbody,
+which are built with :code:`-D SPHINXSYS_USE_SIMBODY=ON`.
 By default, vcpkg targets the architecture *x64* and installs the *static* version of the libraries on Linux-based systems.
 To install the *shared* versions, do the following:
 

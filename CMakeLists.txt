@@ -16,6 +16,7 @@ option(SPHINXSYS_USE_VTK "Build using VTK library for writing VTP/VTU files" OFF
 option(SPHINXSYS_USE_SYCL "Build using SYCL acceleration or not" OFF)
 option(SPHINXSYS_USE_ONEDPL "Build with One DPL for exclusive scan and particle sorting" ON)
 
+option(SPHINXSYS_USE_SIMBODY "Build with Simbody. Only necessary for chains of rigid bodies and the CPU-only cases coupled with Simbody" OFF)
 option(SPHINXSYS_DETERMINISTIC "Make CK results independent of thread scheduling and thread number" OFF)
 
 # ------ Global properties (Some cannot be set on INTERFACE targets)
@@ -50,13 +51,15 @@ endif()
 
 # ------ Dependencies
 # ## Simbody
-find_package(Simbody CONFIG REQUIRED)
-set(Simbody_LIBS
-    $<$<BOOL:${Simbody_LIBRARIES}>:${Simbody_LIBRARIES}> # contains "SimTKcommon SimTKmath SimTKsimbody" in triplet with dynamic linking, empty otherwise
-    $<$<BOOL:${Simbody_STATIC_LIBRARIES}>:${Simbody_STATIC_LIBRARIES}> # contains "SimTKcommon_static SimTKmath_static SimTKsimbody_static" in triplet with static linking, empty otherwise
-)
-target_link_libraries(sphinxsys_core INTERFACE ${Simbody_LIBS})
-target_compile_definitions(sphinxsys_core INTERFACE _SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING) # Because of Simbody headers
+if(SPHINXSYS_USE_SIMBODY)
+    find_package(Simbody CONFIG REQUIRED)
+    set(Simbody_LIBS
+        $<$<BOOL:${Simbody_LIBRARIES}>:${Simbody_LIBRARIES}> # contains "SimTKcommon SimTKmath SimTKsimbody" in triplet with dynamic linking, empty otherwise
+        $<$<BOOL:${Simbody_STATIC_LIBRARIES}>:${Simbody_STATIC_LIBRARIES}> # contains "SimTKcommon_static SimTKmath_static SimTKsimbody_static" in triplet with static linking, empty otherwise
+    )
+    target_link_libraries(sphinxsys_core INTERFACE ${Simbody_LIBS})
+    target_compile_definitions(sphinxsys_core INTERFACE _SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING) # Because of Simbody headers
+endif()
 
 # ## Eigen
 find_package(Eigen3 CONFIG REQUIRED)

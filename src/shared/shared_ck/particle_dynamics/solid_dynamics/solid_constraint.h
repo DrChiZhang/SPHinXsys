@@ -32,19 +32,19 @@
 
 #include "general_constraint_ck.h"
 #include "general_reduce_ck.h"
-#include "simbody_system.h"
+#include "base_rigid_body_system.h"
 namespace SPH
 {
 namespace solid_dynamics
 {
 template <class DynamicsIdentifier>
-class ConstraintBySimBodyCK : public BaseLocalDynamics<DynamicsIdentifier>
+class ConstraintByRigidBodyCK : public BaseLocalDynamics<DynamicsIdentifier>
 {
   public:
-    explicit ConstraintBySimBodyCK(DynamicsIdentifier &identifier, SimbodySystem &simbody_system);
-    virtual ~ConstraintBySimBodyCK() {};
+    explicit ConstraintByRigidBodyCK(DynamicsIdentifier &identifier, BaseRigidBodySystem &rigid_body_system);
+    virtual ~ConstraintByRigidBodyCK() {};
     virtual void setupDynamics(Real dt = 0.0) override;
-    SingleVariable<SimbodyState> *svSimbodyState() { return sv_simbody_state_; };
+    SingleVariable<RigidBodyState> *svRigidBodyState() { return sv_rigid_body_state_; };
 
     class UpdateKernel
     {
@@ -56,29 +56,29 @@ class ConstraintBySimBodyCK : public BaseLocalDynamics<DynamicsIdentifier>
       protected:
         Vecd *pos_, *pos0_, *vel_;
         Vecd *n_, *n0_, *acc_;
-        SimbodyState *simbody_state_;
+        RigidBodyState *rigid_body_state_;
     };
 
   protected:
-    SimbodySystem &simbody_system_;
+    BaseRigidBodySystem &rigid_body_system_;
     UnsignedInt body_index_;
     DiscreteVariable<Vecd> *dv_pos_, *dv_pos0_, *dv_vel_;
     DiscreteVariable<Vecd> *dv_n_, *dv_n0_, *dv_acc_;
-    SingleVariable<SimbodyState> *sv_simbody_state_;
+    SingleVariable<RigidBodyState> *sv_rigid_body_state_;
     Vec3d initial_origin_location_;
 };
-using ConstraintBodyBySimBodyCK = ConstraintBySimBodyCK<SPHBody>;
-using ConstraintBodyPartBySimBodyCK = ConstraintBySimBodyCK<BodyPartByParticle>;
+using ConstraintBodyByRigidBodyCK = ConstraintByRigidBodyCK<SPHBody>;
+using ConstraintBodyPartByRigidBodyCK = ConstraintByRigidBodyCK<BodyPartByParticle>;
 
 template <class DynamicsIdentifier>
-class TotalForceForSimBodyCK
+class TotalForceForRigidBodyCK
     : public BaseLocalDynamicsReduce<ReduceSum<TorqueAndForce>, DynamicsIdentifier>
 {
 
   public:
-    TotalForceForSimBodyCK(DynamicsIdentifier &identifier, SimbodySystem &simbody_system);
+    TotalForceForRigidBodyCK(DynamicsIdentifier &identifier, BaseRigidBodySystem &rigid_body_system);
 
-    virtual ~TotalForceForSimBodyCK() {};
+    virtual ~TotalForceForRigidBodyCK() {};
     virtual void setupDynamics(Real dt = 0.0) override;
 
     class ReduceKernel
@@ -94,13 +94,19 @@ class TotalForceForSimBodyCK
     };
 
   protected:
-    SimbodySystem &simbody_system_;
+    BaseRigidBodySystem &rigid_body_system_;
     UnsignedInt body_index_;
     DiscreteVariable<Vecd> *dv_force_, *dv_force_prior_, *dv_pos_;
     SingleVariable<Vec3d> *sv_current_origin_location_;
 };
-using TotalForceOnBodyForSimBodyCK = TotalForceForSimBodyCK<SPHBody>;
-using TotalForceOnBodyPartForSimBodyCK = TotalForceForSimBodyCK<BodyPartByParticle>;
+using TotalForceOnBodyForRigidBodyCK = TotalForceForRigidBodyCK<SPHBody>;
+using TotalForceOnBodyPartForRigidBodyCK = TotalForceForRigidBodyCK<BodyPartByParticle>;
+
+// previous names
+using ConstraintBodyBySimBodyCK = ConstraintBodyByRigidBodyCK;
+using ConstraintBodyPartBySimBodyCK = ConstraintBodyPartByRigidBodyCK;
+using TotalForceOnBodyForSimBodyCK = TotalForceOnBodyForRigidBodyCK;
+using TotalForceOnBodyPartForSimBodyCK = TotalForceOnBodyPartForRigidBodyCK;
 } // namespace solid_dynamics
 } // namespace SPH
 #endif // SOLID_CONSTRAINT_H

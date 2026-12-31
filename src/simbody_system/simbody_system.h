@@ -28,8 +28,7 @@
 #ifndef SIMBODY_SYSTEM_H
 #define SIMBODY_SYSTEM_H
 
-#include "base_body_part.h"
-#include "base_data_type.h"
+#include "base_rigid_body_system.h"
 #include "sphinxsys_entity.h"
 
 namespace SimTK
@@ -49,89 +48,37 @@ class Shape;
 class SimbodySystem;
 class SimbodyStateEngine;
 
-class SolidBodyPartForSimbodyCK : public BodyRegionByParticle
-{
-  public:
-    SolidBodyPartForSimbodyCK(SPHBody &body, Shape &body_part_shape);
-    virtual ~SolidBodyPartForSimbodyCK() {};
+using SolidBodyPartForSimbodyCK = RigidBodyPart;
+using SimbodyState = RigidBodyState;
 
-    Vec3d getInitialMassCenter() const { return initial_mass_center_; };
-    Vec3d getInertiaMoments() const { return inertia_moments_; };
-    Vec3d getInertiaProducts() const { return inertia_products_; };
-    Real getTotalMass() const { return total_mass_; };
-
-  protected:
-    Real min_spacing_sqr_;
-    Real total_mass_;
-    Vec3d initial_mass_center_;
-    Vec3d inertia_moments_;
-    Vec3d inertia_products_;
-    Real rho0_;
-    Real *Vol_;
-    Vecd *pos_;
-};
-
-struct SimbodyState
-{
-    Vec3d initial_origin_location_;
-    Vec3d origin_location_, origin_velocity_, origin_acceleration_;
-    Vec3d angular_velocity_, angular_acceleration_;
-    Mat3d rotation_;
-
-    SimbodyState();
-    SimbodyState(const Vec3d &initial_origin_location, SimTK::MobilizedBody &mobod, const SimTK::State &state);
-
-    // implemented according to the Simbody API function with the same name
-    void findStationLocationVelocityAndAccelerationInGround(
-        const Vec3d &initial_location, const Vec3d &initial_normal,
-        Vec3d &locationOnGround, Vec3d &velocityInGround,
-        Vec3d &accelerationInGround, Vec3d &normalInGround)
-    {
-        Vec3d temp_location = rotation_ * (initial_location - initial_origin_location_);
-        locationOnGround = origin_location_ + temp_location;
-
-        Vec3d temp_velocity = angular_velocity_.cross(temp_location);
-        velocityInGround = origin_velocity_ + temp_velocity;
-        accelerationInGround = origin_acceleration_ +
-                               angular_acceleration_.cross(temp_location) +
-                               angular_velocity_.cross(temp_velocity);
-        normalInGround = rotation_ * initial_normal;
-    }
-
-    void printSimbodyState();
-};
-
-template <>
-struct ZeroData<SimbodyState>
-{
-    static inline const SimbodyState value = SimbodyState();
-};
-
-using TorqueAndForce = std::pair<Vec3d, Vec3d>;
-class SimbodySystem
+/**
+ * @class SimbodySystem
+ * @brief Rigid bodies solved by Simbody. Necessary only for chains of bodies.
+ */
+class SimbodySystem : public BaseRigidBodySystem
 {
   public:
     SimbodySystem();
     virtual ~SimbodySystem();
-    void writeStateToXml(UnsignedInt iteration_step);
-    void readStateFromXml(UnsignedInt iteration_step);
+    virtual void writeStateToXml(UnsignedInt iteration_step) override;
+    virtual void readStateFromXml(UnsignedInt iteration_step) override;
     std::string createRigidBody(SolidBodyPartForSimbodyCK &simbody_part);
     SimTK::MobilizedBody &createMobilizedBody(
         const std::string &body_name, const std::string &parent_name, const std::string &mobilizer_type);
     void addUniformGravity(const Vec3d &gravity_vector);
     void updateForceOnBody(SimTK::MobilizedBody &mobilized_body, const TorqueAndForce &torque_and_force);
-    void updateForceOnBody(UnsignedInt body_index, const TorqueAndForce &torque_and_force);
+    virtual void updateForceOnBody(UnsignedInt body_index, const TorqueAndForce &torque_and_force) override;
     void setUForMobilizedPlanar(const std::string &body_name, const Vec2d &velocity, Real angular_velocity);
     void setUForMobilizedPin(const std::string &body_name, Real angular_velocity);
-    UnsignedInt getBodyIndexByName(const std::string &body_name);
+    virtual UnsignedInt getBodyIndexByName(const std::string &body_name) override;
     void initializeStateForIntegrator(Real accuracy = 1e-3, bool allow_interpolation = false);
     void checkInitialSimbodyState();
-    SimbodyState getSimbodyState(const Vec3d &initial_origin_location, UnsignedInt body_index);
-    Vec3d getInitialSimbodyOriginLocation(UnsignedInt body_index);
-    Vec3d getSimbodyOriginLocation(UnsignedInt body_index);
-    Real getSimbodySystemTime();
-    void stepSimbodySystemTo(Real time);
-    void stepSimbodySystemBy(Real dt);
+    virtual RigidBodyState getRigidBodyState(const Vec3d &initial_origin_location, UnsignedInt body_index) override;
+    virtual Vec3d getInitialOriginLocation(UnsignedInt body_index) override;
+    virtual Vec3d getOriginLocation(UnsignedInt body_index) override;
+    virtual Real getSystemTime() override;
+    virtual void stepTo(Real time) override;
+    virtual void stepBy(Real dt) override;
 
   protected:
     class Impl;

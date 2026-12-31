@@ -4,7 +4,7 @@
  * @details It should settle at the hydrostatic draft and stay upright.
  * 			The box is flat, so that its upright position is stable.
  */
-#include "simbody_system.h"
+#include "rigid_body_system.h"
 #include "sphinxsys.h"
 #include <gtest/gtest.h>
 using namespace SPH;
@@ -154,17 +154,14 @@ int main(int ac, char *av[])
     //----------------------------------------------------------------------
     //	Rigid body and its coupling with the water.
     //----------------------------------------------------------------------
-    SimbodySystem simbody_system;
-    SolidBodyPartForSimbodyCK box_part(box, box_shape);
-    std::string box_name = simbody_system.createRigidBody(box_part);
-    simbody_system.createMobilizedBody(box_name, "Ground", "Free");
-    simbody_system.addUniformGravity(Vec3d(0.0, 0.0, -gravity_g));
-    simbody_system.initializeStateForIntegrator();
-    UnsignedInt box_index = simbody_system.getBodyIndexByName(box_name);
-    ReduceDynamicsCK<MainExecutionPolicy, solid_dynamics::TotalForceOnBodyPartForSimBodyCK>
-        force_on_box(box_part, simbody_system);
-    StateDynamics<MainExecutionPolicy, solid_dynamics::ConstraintBodyPartBySimBodyCK>
-        constrain_box(box_part, simbody_system);
+    RigidBodySystem rigid_body_system;
+    RigidBodyPart box_part(box, box_shape);
+    UnsignedInt box_index = rigid_body_system.addBody(box_part, JointType::Free);
+    rigid_body_system.setGravity(Vec3d(0.0, 0.0, -gravity_g));
+    ReduceDynamicsCK<MainExecutionPolicy, solid_dynamics::TotalForceOnBodyPartForRigidBodyCK>
+        force_on_box(box_part, rigid_body_system);
+    StateDynamics<MainExecutionPolicy, solid_dynamics::ConstraintBodyPartByRigidBodyCK>
+        constrain_box(box_part, rigid_body_system);
     BodyStatesRecordingToVtpCK<MainExecutionPolicy> write_states(sph_system);
     //----------------------------------------------------------------------
     //	Initial configuration.
@@ -207,8 +204,8 @@ int main(int ac, char *av[])
                 acoustic_step_2nd_half.exec(dt);
                 if (sv_physical_time->getValue() >= release_time)
                 {
-                    simbody_system.updateForceOnBody(box_index, force_on_box.exec());
-                    simbody_system.stepSimbodySystemBy(dt);
+                    rigid_body_system.updateForceOnBody(box_index, force_on_box.exec());
+                    rigid_body_system.stepBy(dt);
                     constrain_box.exec();
                 }
                 relaxation_time += dt;
@@ -217,7 +214,7 @@ int main(int ac, char *av[])
             }
             update_particle_position.exec();
 
-            SimbodyState state = simbody_system.getSimbodyState(box_part.getInitialMassCenter(), box_index);
+            RigidBodyState state = rigid_body_system.getRigidBodyState(box_part.getInitialMassCenter(), box_index);
             Real tilt = std::acos(SMAX(Real(-1), SMIN(Real(1), state.rotation_(2, 2))));
             Vec3d displacement = state.origin_location_ - box_center;
             Real drift = Vec2d(displacement[0], displacement[1]).norm();

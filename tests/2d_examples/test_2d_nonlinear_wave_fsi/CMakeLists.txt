@@ -1,3 +1,7 @@
+if(NOT SPHINXSYS_USE_SIMBODY)
+    return() # this case is coupled with Simbody directly
+endif()
+
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${SPHINXSYS_PROJECT_DIR}/cmake) # main (top) cmake dir
 
 set(CMAKE_VERBOSE_MAKEFILE on)

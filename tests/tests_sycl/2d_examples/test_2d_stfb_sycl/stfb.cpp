@@ -305,7 +305,7 @@ int main(int ac, char *av[])
             TorqueAndForce torque_and_force = force_on_structure.exec();
             sv_action_on_structure.setValue(torque_and_force);
             simbody_system.updateForceOnBody(structure_mob, torque_and_force);
-            simbody_system.stepSimbodySystemBy(acoustic_dt);
+            simbody_system.stepBy(acoustic_dt);
             constraint_on_structure.exec();
         }
         interval_FSI += TickCount::now() - time_instance;

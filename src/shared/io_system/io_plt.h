@@ -30,7 +30,6 @@
 #define IO_PLT_H
 
 #include "io_base.h"
-#include "simtk_wrapper.h"
 #include "sphinxsys_variable.h"
 
 namespace SPH
@@ -53,14 +52,12 @@ class PltEngine
     void writeAQuantityHeader(std::ofstream &out_file, const Eigen::Matrix<Real, N, 1> &quantity, const std::string &quantity_name);
     template <int N, int M>
     void writeAQuantityHeader(std::ofstream &out_file, const Eigen::Matrix<Real, N, M> &quantity, const std::string &quantity_name);
-    void writeAQuantityHeader(std::ofstream &out_file, const SimTK::SpatialVec &quantity, const std::string &quantity_name);
     void writeAQuantityHeader(std::ofstream &out_file, const TorqueAndForce &quantity, const std::string &quantity_name);
     void writeAQuantity(std::ofstream &out_file, const Real &quantity);
     template <int N>
     void writeAQuantity(std::ofstream &out_file, const Eigen::Matrix<Real, N, 1> &quantity);
     template <int N, int M>
     void writeAQuantity(std::ofstream &out_file, const Eigen::Matrix<Real, N, M> &quantity);
-    void writeAQuantity(std::ofstream &out_file, const SimTK::SpatialVec &quantity);
     void writeAQuantity(std::ofstream &out_file, const TorqueAndForce &quantity);
 };
 

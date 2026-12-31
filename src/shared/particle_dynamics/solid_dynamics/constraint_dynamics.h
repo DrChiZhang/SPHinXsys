@@ -36,8 +36,6 @@
 #include "elastic_solid.h"
 #include "general_constraint.h"
 #include "general_reduce.h"
-#include "simbody_system.h"
-#include "simtk_wrapper.h"
 
 namespace SPH
 {
@@ -149,60 +147,6 @@ class ConstrainSolidBodyMassCenter : public MotionConstraint<SPHBody>
     void update(size_t index_i, Real dt = 0.0);
 };
 
-/**
- * @class ConstraintBySimBody
- * @brief Constrain by the motion computed from Simbody.
- */
-template <class DynamicsIdentifier>
-class ConstraintBySimBody : public MotionConstraint<DynamicsIdentifier>
-{
-  public:
-    ConstraintBySimBody(DynamicsIdentifier &identifier, SimTK::MultibodySystem &MBsystem,
-                        SimTK::MobilizedBody &mobod, SimTK::RungeKuttaMersonIntegrator &integ);
-    virtual ~ConstraintBySimBody() {};
-    virtual void setupDynamics(Real dt = 0.0) override;
-    void update(size_t index_i, Real dt = 0.0);
-
-  protected:
-    SimTK::MultibodySystem &MBsystem_;
-    SimTK::MobilizedBody &mobod_;
-    SimTK::RungeKuttaMersonIntegrator &integ_;
-    SimbodyState simbody_state_;
-    Vecd *n_, *n0_, *acc_;
-
-    void initializeSimbodyState(const SimTK::State &state);
-    void updateSimbodyState(const SimTK::State &state);
-};
-using ConstraintBodyBySimBody = ConstraintBySimBody<SPHBody>;
-using ConstraintBodyPartBySimBody = ConstraintBySimBody<BodyPartByParticle>;
-
-/**
- * @class TotalForceForSimBody
- * @brief Compute the force acting on the solid body part
- * for applying to simbody forces latter
- */
-template <class DynamicsIdentifier>
-class TotalForceForSimBody
-    : public BaseLocalDynamicsReduce<ReduceSum<SimTK::SpatialVec>, DynamicsIdentifier>
-{
-  protected:
-    Vecd *force_, *force_prior_, *pos_;
-    SimTK::MultibodySystem &MBsystem_;
-    SimTK::MobilizedBody &mobod_;
-    SimTK::RungeKuttaMersonIntegrator &integ_;
-    SimTKVec3 current_mobod_origin_location_;
-
-  public:
-    TotalForceForSimBody(DynamicsIdentifier &identifier, SimTK::MultibodySystem &MBsystem,
-                         SimTK::MobilizedBody &mobod, SimTK::RungeKuttaMersonIntegrator &integ);
-
-    virtual ~TotalForceForSimBody() {};
-
-    virtual void setupDynamics(Real dt = 0.0) override;
-    SimTK::SpatialVec reduce(size_t index_i, Real dt = 0.0);
-};
-using TotalForceOnBodyForSimBody = TotalForceForSimBody<SPHBody>;
-using TotalForceOnBodyPartForSimBody = TotalForceForSimBody<BodyPartByParticle>;
 } // namespace solid_dynamics
 } // namespace SPH
 #endif // CONSTRAINT_DYNAMICS_H

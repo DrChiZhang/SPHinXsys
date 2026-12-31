@@ -26,9 +26,9 @@ class RigidBodyPartTest : public ::testing::Test
 /** The first call of the Simbody integrator only reports the start of the interval. */
 void advanceTo(SimbodySystem &simbody_system, Real time)
 {
-    for (int k = 0; k != 10 && simbody_system.getSimbodySystemTime() < time; ++k)
-        simbody_system.stepSimbodySystemTo(time);
-    ASSERT_NEAR(simbody_system.getSimbodySystemTime(), time, 1.0e-10);
+    for (int k = 0; k != 10 && simbody_system.getSystemTime() < time; ++k)
+        simbody_system.stepTo(time);
+    ASSERT_NEAR(simbody_system.getSystemTime(), time, 1.0e-10);
 }
 
 TEST_F(RigidBodyPartTest, MassProperties)
@@ -58,7 +58,7 @@ TEST_F(RigidBodyPartTest, ForceThroughMassCenterDoesNotRotate)
     Real time = 0.5;
     advanceTo(simbody_system, time);
 
-    SimbodyState state = simbody_system.getSimbodyState(part.getInitialMassCenter(), index);
+    SimbodyState state = simbody_system.getRigidBodyState(part.getInitialMassCenter(), index);
     EXPECT_NEAR(state.origin_location_[0], center_[0] + 0.5 * time * time, 1.0e-4);
     EXPECT_NEAR(state.origin_location_[1], center_[1] - 5.0 * time * time, 1.0e-4);
     EXPECT_NEAR((state.rotation_ - Mat3d::Identity()).norm(), 0.0, 1.0e-4);
@@ -78,7 +78,7 @@ TEST_F(RigidBodyPartTest, TorqueAboutMassCenterDoesNotTranslate)
     Real time = 0.2;
     advanceTo(simbody_system, time);
 
-    SimbodyState state = simbody_system.getSimbodyState(part.getInitialMassCenter(), index);
+    SimbodyState state = simbody_system.getRigidBodyState(part.getInitialMassCenter(), index);
     Real angular_acceleration = torque / (part.getTotalMass() * part.getInertiaMoments()[2]);
     EXPECT_NEAR(state.angular_velocity_[2], angular_acceleration * time, 1.0e-4);
     EXPECT_NEAR(state.origin_location_[0], center_[0], 1.0e-4);

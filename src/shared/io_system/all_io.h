@@ -34,7 +34,6 @@
 #include "io_base_ck.hpp"
 #include "io_observation_ck.h"
 #include "io_plt.hpp"
-#include "io_simbody.h"
 #include "io_vtk.h"
 #include "io_vtk_mesh_ck.h"
 

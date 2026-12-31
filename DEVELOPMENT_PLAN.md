@@ -41,7 +41,7 @@
 - [ ] 0.9 机器空闲时重测各算例耗时，作为阶段 2 的性能基线
 - [x] 0.10 CMake 选项 `SPHINXSYS_DETERMINISTIC`（默认关）：CK 在 CPU 上的结果与线程数无关
 - [ ] 0.12 溃坝压力回归改用对轨迹不敏感的判据（见记录）
-- [ ] 0.11 查明自由浮箱的水平漂移
+- [ ] 0.11 查明自由浮箱的水平漂移（已排除刚体积分器，见记录）
 
 完成标准：算例全部可运行；每处结果变化都有解释。
 
@@ -49,10 +49,10 @@
 
 - [x] 1.1 XML 改用仓库自带的 tinyxml2
 - [x] 1.2 三角网格的生成和转换改为自有实现
-- [ ] 1.3 `SimTKVec3` 等类型改用 Eigen
-- [ ] 1.4 定义通用刚体接口：输入位姿和速度，输出力和力矩；预留环境编号
-- [ ] 1.5 自研单刚体模块：Planar、Pin、Slider、Free、Weld，重力，阻尼，弹簧缆，重启
-- [ ] 1.6 增加 `SPHINXSYS_USE_SIMBODY` 开关，保留 Simbody 作为可选后端
+- [x] 1.3 `SimTKVec3` 等类型改用 Eigen
+- [x] 1.4 定义通用刚体接口：输入位姿和速度，输出力和力矩；预留环境编号
+- [x] 1.5 自研单刚体模块：Planar、Pin、Slider、Free、Weld，重力，阻尼，弹簧缆，重启
+- [x] 1.6 增加 `SPHINXSYS_USE_SIMBODY` 开关，保留 Simbody 作为可选后端
 
 完成标准：不装 Simbody 能编译；单刚体算例与 Simbody 结果一致。
 
@@ -97,3 +97,12 @@
   - 开销在本机当前负载下测不准，核组较稳定的几次对比在 ±3% 以内。
   - **它没有消除溃坝回归的失败，只是让结果固定。** 默认参数对应的那条轨迹恰好不通过（压力 DTW 最大 5.06，阈值 2.5）；重力加 1e-12 量级微扰后 6 次中 4 次通过，关闭选项时 6 次全过。样本少，未见系统性偏差的证据，也不能完全排除。问题在于逐时刻比较压力对混沌轨迹过于敏感，见 0.12。
   - 尚未在 SYCL/GPU 上验证；GPU 端的浮点求和仍不固定。
+- 2027-01-01：阶段 1 完成。Simbody 默认不再需要，`-DSPHINXSYS_USE_SIMBODY=ON` 可启用。
+  - 自研模块 `RigidBodySystem`（`src/shared/rigid_body_system/`）：每个刚体通过一个关节连到地面，支持 Weld、Pin、Slider、Planar、Free，以及重力、关节阻尼、弹簧缆、重启；四阶 Runge-Kutta，内部双精度。多个环境就是同一系统里的多个刚体，用编号区分。不支持多体链。
+  - 与 Simbody 对比 8 种组合（含偏心关节、倾斜轴、带缆），2 s 内位置、姿态、速度差小于 1e-6；带缆工况的差随步长缩小而收敛（步长 5e-6 时约 1e-10）。
+  - 三角网格与 Simbody 逐个对比 502 个，面完全相同，顶点最大差 1.8e-15。
+  - 不装 Simbody 时全部 3D 目标可编译，程序不再链接 Simbody、BLAS、LAPACK。验收算例通过，溃坝 3 次全过。
+  - 自由浮箱换用自研模块后平均高度 0.990 m，漂移 7.8 cm（原 7.2 cm），说明漂移不来自 Simbody，应在 SPH 一侧查。
+  - 5 个旧版 3D 算例直接使用 Simbody 类型，未迁移，只在开关打开时编译：`stfb`、`nonlinear_wave_fsi`、`twisting_rigid_elastic_bar`、`play_simbody`、`muscle_solid_contact`。2D 对应算例同样处理；2D 库只确认了能编译。
+  - 单精度构建下单元测试通过。SYCL 构建尚未验证，本机没有 icpx。
+  - CI 未改：若要继续测上述旧算例，需在 `.github/workflows/ci.yml` 加 `-D SPHINXSYS_USE_SIMBODY=ON`。

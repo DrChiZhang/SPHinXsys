@@ -18,4 +18,4 @@ add_test(NAME ${PROJECT_NAME}
      COMMAND ${PROJECT_NAME} --state_recording=${TEST_STATE_RECORDING}
      WORKING_DIRECTORY ${EXECUTABLE_OUTPUT_PATH})
 
-set_tests_properties(${PROJECT_NAME} PROPERTIES LABELS "fluid dynamics, Simbody")
+set_tests_properties(${PROJECT_NAME} PROPERTIES LABELS "fluid dynamics, rigid body")

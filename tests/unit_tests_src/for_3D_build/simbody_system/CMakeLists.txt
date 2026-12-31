@@ -1,3 +1,7 @@
+if(NOT SPHINXSYS_USE_SIMBODY)
+    return() # this case is coupled with Simbody directly
+endif()
+
 SUBDIRLIST(SUBDIRS ${CMAKE_CURRENT_SOURCE_DIR})
 
 foreach(subdir ${SUBDIRS})
