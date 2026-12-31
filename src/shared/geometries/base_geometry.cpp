@@ -46,11 +46,11 @@ Vecd Shape::findNormalDirection(const Vecd &probe_point)
 {
     bool is_contain = checkContain(probe_point);
     Vecd displacement_to_surface = findClosestPoint(probe_point) - probe_point;
-    while (displacement_to_surface.norm() < Eps)
+    for (size_t trial = 0; displacement_to_surface.norm() < Eps; ++trial)
     {
         Vecd jittered = probe_point;
         for (int l = 0; l != probe_point.size(); ++l)
-            jittered[l] = probe_point[l] + rand_uniform(-0.5, 0.5) * 100.0 * Eps;
+            jittered[l] = probe_point[l] + hashed_rand_uniform(-0.5, 0.5, probe_point, trial, l) * 100.0 * Eps;
         if (checkContain(jittered) == is_contain)
             displacement_to_surface = findClosestPoint(jittered) - jittered;
     }

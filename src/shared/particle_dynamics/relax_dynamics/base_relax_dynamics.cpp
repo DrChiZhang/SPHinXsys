@@ -16,9 +16,10 @@ RandomizeParticlePosition::RandomizeParticlePosition(SPHBody &sph_body)
 void RandomizeParticlePosition::update(size_t index_i, Real dt)
 {
     Vecd &pos_n_i = pos_[index_i];
+    const Vecd original_position = pos_n_i;
     for (int k = 0; k < pos_n_i.size(); ++k)
     {
-        pos_n_i[k] += dt * rand_uniform(-1.0, 1.0) * randomize_scale_;
+        pos_n_i[k] += dt * hashed_rand_uniform(-1.0, 1.0, original_position, index_i, k) * randomize_scale_;
     }
 }
 //=================================================================================================//

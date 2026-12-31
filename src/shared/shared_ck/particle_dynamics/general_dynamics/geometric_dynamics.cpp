@@ -69,9 +69,10 @@ RandomizeParticlePositionCK::RandomizeParticlePositionCK(SPHBody &sph_body, Real
 //=============================================================================================//
 void RandomizeParticlePositionCK::UpdateKernel::update(size_t index_i, Real dt)
 {
+    const Vecd original_position = pos_[index_i];
     for (int k = 0; k != Dimensions; ++k)
     {
-        pos_[index_i][k] += rand_uniform(-1.0, 1.0) * randomize_scale_;
+        pos_[index_i][k] += hashed_rand_uniform(-1.0, 1.0, original_position, index_i, k) * randomize_scale_;
     }
 }
 //=================================================================================================//
