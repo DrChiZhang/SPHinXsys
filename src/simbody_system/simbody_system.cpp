@@ -307,6 +307,13 @@ SimTK::MobilizedBody &SimbodySystem::createMobilizedBody(
         config_manager_.addEntity<SimTK::MobilizedBody::Pin>(body_name, &mobilized_body);
         return mobilized_body;
     }
+    else if (mobilizer_type == "Free")
+    {
+        auto &mobilized_body = impl_->createMobilizedBody<SimTK::MobilizedBody::Free>(
+            body_name, parent_mobod, SimTK::Transform(initial_mass_center), SimTK::Transform());
+        config_manager_.addEntity<SimTK::MobilizedBody::Free>(body_name, &mobilized_body);
+        return mobilized_body;
+    }
     else
     {
         throw std::runtime_error(
