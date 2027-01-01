@@ -31,6 +31,7 @@
 #define IMPLEMENTATION_H
 
 #include "base_implementation.h"
+#include "device_writable.h"
 #include "execution_policy.h"
 #include "ownership.h"
 
@@ -93,11 +94,28 @@ inline void freeComputingKernel(const DeviceExecution<PolicyType> &ex_policy,
     freeComputingKernelOnDevice(computing_kernel);
 }
 
+/** Access the computing kernel within a particle loop.
+ * On the device, a local copy is used so that its data pointers and parameters are kept in registers,
+ * other than being loaded from the device memory again and again. */
+template <class ExecutionPolicy, class ComputingKernelType>
+inline ComputingKernelType &localKernel(const ExecutionPolicy &ex_policy, ComputingKernelType *computing_kernel)
+{
+    return *computing_kernel;
+}
+
+template <class PolicyType, class ComputingKernelType>
+inline ComputingKernelType localKernel(const DeviceExecution<PolicyType> &ex_policy,
+                                       ComputingKernelType *computing_kernel)
+{
+    return *computing_kernel;
+}
+
 template <class ExecutionPolicy, class LocalDynamicsType, class ComputingKernelType>
 class Implementation<ExecutionPolicy, LocalDynamicsType, ComputingKernelType>
     : public Implementation<Base>
 {
     UniquePtrKeeper<ComputingKernelType> kernel_keeper_;
+    DeviceWritableRecord device_writable_record_;
 
   public:
     explicit Implementation(LocalDynamicsType &local_dynamics)
@@ -114,11 +132,7 @@ class Implementation<ExecutionPolicy, LocalDynamicsType, ComputingKernelType>
         if (computing_kernel_ == nullptr)
         {
             computing_kernel_ = allocateComputingKernel<ComputingKernelType>(ExecutionPolicy{});
-            ComputingKernelType *temp_kernel =
-                kernel_keeper_.template createPtr<ComputingKernelType>(
-                    ExecutionPolicy{}, this->local_dynamics_, std::forward<Args>(args)...);
-            copyComputingKernel(ExecutionPolicy{}, temp_kernel, computing_kernel_);
-            this->setUpdated();
+            overwriteComputingKernel(std::forward<Args>(args)...);
         }
 
         if (!this->isUpdated())
@@ -126,12 +140,15 @@ class Implementation<ExecutionPolicy, LocalDynamicsType, ComputingKernelType>
             overwriteComputingKernel(std::forward<Args>(args)...);
         }
 
+        device_writable_record_.setAllModified(); // as the kernel is obtained for launching
+
         return computing_kernel_;
     }
 
     template <typename... Args>
     void overwriteComputingKernel(Args &&...args)
     {
+        DeviceWritableRecord::Scope record_scope(device_writable_record_);
         ComputingKernelType *temp_kernel =
             kernel_keeper_.template createPtr<ComputingKernelType>(
                 ExecutionPolicy{}, this->local_dynamics_, std::forward<Args>(args)...);

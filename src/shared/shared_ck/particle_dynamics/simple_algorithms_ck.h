@@ -63,7 +63,10 @@ class StateDynamics : public UpdateType, public BaseDynamics<void>
         UpdateKernel *update_kernel = kernel_implementation_.getComputingKernel();
         particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
                      [=](UnsignedInt i)
-                     { update_kernel->update(i, dt); });
+                     {
+                         auto &&kernel = localKernel(ExecutionPolicy{}, update_kernel);
+                         kernel.update(i, dt);
+                     });
 
         finish_dynamics_();
 
@@ -109,7 +112,10 @@ class ReduceDynamicsCK : public ReduceType,
             LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
             this->reference_,
             [=](UnsignedInt i)
-            { return reduce_kernel->reduce(i, dt); });
+            {
+                auto &&kernel = localKernel(ExecutionPolicy{}, reduce_kernel);
+                return kernel.reduce(i, dt);
+            });
 
         this->logger_->debug(
             "ReduceDynamicsCK::exec() for {} at {}",

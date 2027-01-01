@@ -140,7 +140,7 @@ PressureVelocityCondition<KernelCorrectionType, ConditionType>::UpdateKernel::
       condition_(encloser.condition_),
       physical_time_(encloser.sv_physical_time_->DelegatedData(ex_policy)),
       kernel_gradient_integral_(encloser.dv_kernel_gradient_integral_->DelegatedData(ex_policy)),
-      axis_(oriented_box_->ReferenceAxis()), transform_(&oriented_box_->getTransform()) {}
+      axis_(encloser.sv_oriented_box_->getValue().ReferenceAxis()), transform_(&oriented_box_->getTransform()) {}
 //=================================================================================================//
 template <class KernelCorrectionType, typename ConditionType>
 void PressureVelocityCondition<KernelCorrectionType, ConditionType>::

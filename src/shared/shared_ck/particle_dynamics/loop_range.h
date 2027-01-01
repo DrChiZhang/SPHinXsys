@@ -45,17 +45,17 @@ class LoopRangeCK<ExecutionPolicy, SPHBody>
 {
   public:
     LoopRangeCK(SPHBody &sph_body)
-        : loop_bound_(sph_body.getBaseParticles().svTotalRealParticles()->DelegatedData(ExecutionPolicy{})) {};
+        : loop_bound_(sph_body.getBaseParticles().svTotalRealParticles()->getValue()) {};
     LoopRangeCK(SingleVariable<UnsignedInt> *sv_total_particles)
-        : loop_bound_(sv_total_particles->DelegatedData(ExecutionPolicy{})) {};
+        : loop_bound_(sv_total_particles->getValue()) {};
     template <class UnaryFunc>
     void computeUnit(const UnaryFunc &f, UnsignedInt i) const { f(i); };
     template <class ReturnType, class BinaryFunc, class UnaryFunc>
     ReturnType computeUnit(ReturnType temp, const BinaryFunc &bf, const UnaryFunc &uf, UnsignedInt i) const { return uf(i); };
-    UnsignedInt LoopBound() const { return *loop_bound_; };
+    UnsignedInt LoopBound() const { return loop_bound_; };
 
   protected:
-    UnsignedInt *loop_bound_;
+    UnsignedInt loop_bound_;
 };
 
 template <class ExecutionPolicy>
@@ -66,7 +66,7 @@ class LoopRangeCK<ExecutionPolicy, BodyPartByParticle>
   public:
     LoopRangeCK(BodyPartByParticle &body_part)
         : body_part_mask_(ExecutionPolicy{}, body_part.getParticleGroupManager(), body_part.getPartMask()),
-          loop_bound_(body_part.getBaseParticles().svTotalRealParticles()->DelegatedData(ExecutionPolicy{})) {};
+          loop_bound_(body_part.getBaseParticles().svTotalRealParticles()->getValue()) {};
 
     template <class UnaryFunc>
     void computeUnit(const UnaryFunc &f, UnsignedInt i) const
@@ -85,11 +85,11 @@ class LoopRangeCK<ExecutionPolicy, BodyPartByParticle>
         }
         return temp;
     };
-    UnsignedInt LoopBound() const { return *loop_bound_; };
+    UnsignedInt LoopBound() const { return loop_bound_; };
 
   protected:
     MaskKernel body_part_mask_;
-    UnsignedInt *loop_bound_;
+    UnsignedInt loop_bound_;
 };
 
 template <class ExecutionPolicy>
