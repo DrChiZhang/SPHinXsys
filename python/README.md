@@ -72,6 +72,14 @@ velocities[:, 0, 0] = 0.1
 [examples/stirring.py](examples/stirring.py) stirs water with floating and sunken balls and reads the torque on the rod.
 [examples/filling.py](examples/filling.py) fills cups from a faucet, which is closed when the target is reached.
 
+## Validation
+
+[validation/dambreak_obstacle.py](validation/dambreak_obstacle.py) computes a dam break with an obstacle and
+[validation/compare_dambreak.py](validation/compare_dambreak.py) compares it with an experiment. With a spacing of 5 mm, the water
+heights differ by 2 to 4 cm (root mean square, initial height 55 cm), and the pressures on the front of the obstacle after
+the impact phase (2 to 4 s) by less than 10 %. The peaks of impact pressures are not reliable, because they depend on
+the artificial speed of sound (`max_speed`), and the pressure is too high near the ground shortly after the impact.
+
 ## Limits
 
 - One liquid, which is weakly compressible. There is no surface tension and no air.
