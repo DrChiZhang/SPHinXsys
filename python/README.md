@@ -69,6 +69,40 @@ velocities[:, 0, 0] = 0.1
 - `save_state()` and `reset(envs, state)` keep and restore states in the memory of the GPU.
 - `DivergenceError.environments` lists the environments in which the simulation failed. Reset them to continue.
 
+## Robots
+
+`hyle.robot` needs the package `mujoco` and the models of [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie),
+whose folder is given by the environment variable `HYLE_ROBOT_MODELS`. Each model there has its own license.
+
+```python
+from hyle import robot
+
+cell = robot.Cell(scene, arm="ur5e", gripper="robotiq_2f85", base=(-0.6, 0, 0))  # scene is a hyle.Scene
+cell.add_object("table", [robot.Box((-0.2, -0.2, -0.04), (0.2, 0.2, 0.0))])
+cell.add_object("cup", robot.open_box((-0.03, -0.03, 0.04), (0.03, 0.03, 0.12), wall=0.04), mass=0.2)
+simulation = cell.build()
+
+joints = simulation.inverse_kinematics_path(positions, rotations)  # of the point between the fingers
+simulation.set_joint_positions(joints[0])
+for target in joints:
+    simulation.set_joint_targets(target)
+    simulation.set_gripper(0.0)  # 0 is open and 1 closed
+    simulation.step(0.02)
+```
+
+- Arms are "panda", "fr3" and "ur5e", grippers "panda_hand" and "robotiq_2f85", in any combination. Another one is described by
+  `robot.Arm` or `robot.Gripper`: its file, the initial joint positions, and the point between the fingers. An arm needs one
+  position actuator for each joint, and a gripper a single actuator.
+- Objects are made of boxes and cylinders, which are used for the liquid and for the contact in MuJoCo.
+- The motion and the forces are exchanged every 10 ms. `simulation.liquid` is the `hyle.Simulation`, and `simulation.data` is a
+  list with the `mujoco.MjData` of each environment.
+- `simulation.render(env, camera)` draws the robot and the particles of the liquid.
+- The robot itself is not in contact with the liquid, and the planned path is not checked for collisions.
+- Liquid which falls out of the scene gets faster and faster until the simulation fails. Remove it with `scene.add_outlet()`.
+
+## Examples
+
+[examples/robot_pouring.py](examples/robot_pouring.py) lets a robot grasp a cup and pour the water into a bowl.
 [examples/pouring.py](examples/pouring.py) pours water from a cup into a bowl.
 [examples/stirring.py](examples/stirring.py) stirs water with floating and sunken balls and reads the torque on the rod.
 [examples/filling.py](examples/filling.py) fills cups from a faucet, which is closed when the target is reached.

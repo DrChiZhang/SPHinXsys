@@ -556,8 +556,9 @@ class Flow(unittest.TestCase):
         total = simulation.fluid.particles_per_env
         self.assertAlmostEqual(total * DP ** 3, 0.06, delta=0.5 * area * DP)
         np.testing.assert_array_equal(simulation.fluid.active_per_env()[1:], total)
-        height = 2 * simulation.average_positions()[2, 2]
-        self.assertAlmostEqual(height, 0.06 / 0.64, delta=0.7 * DP)
+        # the median, because the sloshing liquid may still climb at a wall
+        height = 2 * np.median(simulation.fluid.ordered("Position").numpy()[2, :, 2])
+        self.assertAlmostEqual(height, 0.06 / 0.64, delta=0.5 * DP)
 
     def test_speed_of_the_jet(self):
         simulation = faucet(1, liquid=False, volume=0.06, outlet=False)
