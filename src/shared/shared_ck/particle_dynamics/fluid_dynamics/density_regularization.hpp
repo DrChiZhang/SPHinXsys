@@ -23,6 +23,11 @@ CompressionSummation<Base, RelationType<Parameters...>>::CompressionSummation(
       sv_compression_inv_ref_(this->particles_->template registerSingleVariable<Real>(
           "InverseReferenceCompression", Real(1)))
 {
+    // The summation on a lattice, i.e. without compression, is not exactly one. As the deviation would be
+    // amplified to an artificial pressure by the square of the sound speed, it is used as reference.
+    SPHAdaptation &adaptation = this->sph_body_->getSPHAdaptation();
+    sv_compression_inv_ref_->setValue(
+        Real(1) / (adaptation.LatticeNumberDensity() * math::pow(adaptation.ReferenceSpacing(), Real(Dimensions))));
     this->particles_->template addEvolvingVariable<Real>(dv_Vol_ref_);
 }
 //=================================================================================================//

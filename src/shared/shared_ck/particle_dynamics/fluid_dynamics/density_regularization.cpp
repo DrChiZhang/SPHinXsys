@@ -16,7 +16,8 @@ AverageCompression::FinishDynamics::FinishDynamics(AverageCompression &encloser)
 Real AverageCompression::FinishDynamics::Result(const Sample<Real> &reduced_value)
 {
     Real average_compression = reduced_value.first / reduced_value.second;
-    sv_compression_inv_ref_->setValue(1.0 / average_compression);
+    // the average is obtained with the present reference
+    sv_compression_inv_ref_->setValue(sv_compression_inv_ref_->getValue() / average_compression);
     return average_compression;
 }
 //=================================================================================================//
