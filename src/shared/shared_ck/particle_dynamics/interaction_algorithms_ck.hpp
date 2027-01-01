@@ -93,6 +93,13 @@ InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Inner<Parameters...
 }
 //=================================================================================================//
 template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
+auto InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Inner<Parameters...>>>::
+    collectInteractKernels()
+{
+    return std::make_tuple(kernel_implementation_.getComputingKernel());
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
 void InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Inner<Parameters...>>>::
     runInteraction(Real dt)
 {
@@ -119,6 +126,13 @@ InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Contact<Parameters.
     contact_kernel_implementation_ =
         contact_kernel_implementation_ptr_.template createPtr<KernelImplementation>(*this);
     this->registerComputingKernel(contact_kernel_implementation_);
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
+auto InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Contact<Parameters...>>>::
+    collectInteractKernels()
+{
+    return std::make_tuple(contact_kernel_implementation_->getComputingKernel());
 }
 //=================================================================================================//
 template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
@@ -312,8 +326,49 @@ template <class ExecutionPolicy, template <typename...> class InteractionType,
 void InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction, Others...>>::
     runInteractionStep(Real dt)
 {
+    if constexpr (std::is_base_of_v<DeviceExecution<ParallelPolicy>, ExecutionPolicy> && sizeof...(Others) != 0)
+    {
+        if (isSameRange(this->identifier_))
+        {
+            using RangeIdentifier =
+                typename std::remove_pointer_t<decltype(this->identifier_)>::RangeIdentifier;
+            auto interact_kernels = collectInteractKernels();
+            particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
+                         [=](size_t i)
+                         {
+                             auto interact = [&](auto *interact_kernel)
+                             {
+                                 auto &&kernel = localKernel(ExecutionPolicy{}, interact_kernel);
+                                 kernel.interact(i, dt);
+                             };
+                             std::apply([&](auto *...kernels)
+                                        { (interact(kernels), ...); }, interact_kernels);
+                         });
+            return;
+        }
+    }
+
     InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction>>::runInteractionStep(dt);
     other_interactions_.runInteractionStep(dt);
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType,
+          class FirstInteraction, class... Others>
+auto InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction, Others...>>::
+    collectInteractKernels()
+{
+    return std::tuple_cat(
+        InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction>>::collectInteractKernels(),
+        other_interactions_.collectInteractKernels());
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType,
+          class FirstInteraction, class... Others>
+bool InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction, Others...>>::
+    isSameRange(const void *identifier) const
+{
+    return InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction>>::isSameRange(identifier) &&
+           other_interactions_.isSameRange(identifier);
 }
 //=================================================================================================//
 } // namespace SPH
