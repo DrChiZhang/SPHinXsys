@@ -29,7 +29,7 @@
 #ifndef NEIGHBOR_METHOD_H
 #define NEIGHBOR_METHOD_H
 
-#include "kernel_tabulated_ck.h"
+#include "kernel_function_ck.h"
 #include "sphinxsys_variable.h"
 
 namespace SPH
@@ -50,7 +50,7 @@ class Neighbor<Base>
     Neighbor(SharedPtr<Kernel> base_kernel);
     virtual ~Neighbor() {};
 
-    class SmoothingKernel : public KernelTabulatedCK
+    class SmoothingKernel : public KernelFunctionCK
     {
       public:
         template <class ExecutionPolicy, class EncloserType>
@@ -85,6 +85,8 @@ class Neighbor<SPHAdaptation, SPHAdaptation> : public Neighbor<Base>
     using BaseKernel = Neighbor<Base>::SmoothingKernel;
 
   public:
+    /** Two particles are always neighbors of each other. */
+    static constexpr bool is_symmetric = true;
     template <typename SourceIdentifier, typename TargetIdentifier>
     Neighbor(SourceIdentifier &source_identifier, TargetIdentifier &target_identifier,
              DiscreteVariable<Vecd> *dv_src_pos, DiscreteVariable<Vecd> *dv_tar_pos);
@@ -157,6 +159,8 @@ class Neighbor<SourceAdaptationType, TargetAdaptationType> : public Neighbor<Bas
     using TargetSmoothingLengthRatio = typename TargetAdaptationType::SmoothingLengthRatioType;
 
   public:
+    /** The cutoff radius is different for each particle. */
+    static constexpr bool is_symmetric = false;
     template <typename SourceIdentifier, typename TargetIdentifier>
     Neighbor(SourceIdentifier &source_identifier, TargetIdentifier &target_identifier,
              DiscreteVariable<Vecd> *dv_src_pos, DiscreteVariable<Vecd> *dv_tar_pos);

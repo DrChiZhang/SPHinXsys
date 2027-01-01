@@ -29,7 +29,7 @@
 #ifndef LEVEL_SET_H
 #define LEVEL_SET_H
 
-#include "kernel_tabulated_ck.h"
+#include "kernel_function_ck.h"
 #include "neighbor_method.h"
 #include "sparse_mesh_field.h"
 #include "base_dynamics.h"

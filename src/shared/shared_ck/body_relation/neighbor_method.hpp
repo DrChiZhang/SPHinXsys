@@ -11,7 +11,7 @@ namespace SPH
 template <class ExecutionPolicy, class EncloserType>
 Neighbor<Base>::SmoothingKernel::SmoothingKernel(
     const ExecutionPolicy &ex_policy, EncloserType &encloser)
-    : KernelTabulatedCK(*encloser.base_kernel_),
+    : KernelFunctionCK(*encloser.base_kernel_),
       src_pos_(encloser.dv_src_pos_->DelegatedData(ex_policy)),
       tar_pos_(encloser.dv_tar_pos_->DelegatedData(ex_policy)) {}
 //=================================================================================================//
@@ -241,7 +241,7 @@ Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W0(UnsignedInt i, const Vec2d &zero) const
 {
     Real inv_h_i = src_h_ratio_(i) * src_inv_h_ref_;
-    return src_h_ratio_.KernelTransform(i) * BaseKernel::W02D(math::pow(inv_h_i, Real(2)));
+    return src_h_ratio_.KernelTransform(i) * BaseKernel::W02D(inv_h_i * inv_h_i);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
@@ -249,49 +249,49 @@ Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W0(UnsignedInt i, const Vec3d &zero) const
 {
     Real inv_h_i = src_h_ratio_(i) * src_inv_h_ref_;
-    return src_h_ratio_.KernelTransform(i) * BaseKernel::W03D(math::pow(inv_h_i, Real(3)));
+    return src_h_ratio_.KernelTransform(i) * BaseKernel::W03D(inv_h_i * inv_h_i * inv_h_i);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W(const Vec2d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::W2D(math::pow(inv_h, Real(2)), disp_transform.norm() * inv_h);
+    return BaseKernel::W2D(inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W(const Vec3d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::W3D(math::pow(inv_h, Real(3)), disp_transform.norm() * inv_h);
+    return BaseKernel::W3D(inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     dW(const Vec2d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::dW2D(math::pow(inv_h, Real(3)), disp_transform.norm() * inv_h);
+    return BaseKernel::dW2D(inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     dW(const Vec3d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::dW3D(math::pow(inv_h, Real(4)), disp_transform.norm() * inv_h);
+    return BaseKernel::dW3D(inv_h * inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     d2W(const Vec2d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::d2W2D(math::pow(inv_h, Real(4)), disp_transform.norm() * inv_h);
+    return BaseKernel::d2W2D(inv_h * inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     d2W(const Vec3d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::d2W3D(math::pow(inv_h, Real(5)), disp_transform.norm() * inv_h);
+    return BaseKernel::d2W3D(inv_h * inv_h * inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
