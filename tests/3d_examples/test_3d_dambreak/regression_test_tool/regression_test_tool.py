@@ -1,46 +1,27 @@
-# !/usr/bin/env python3
-import os
+#!/usr/bin/env python3
+"""
+Generate the reference data of the time-window regression test.
+
+Usage, in the folder bin/input of the built test case:
+    python3 regression_test_tool.py [number of runs, 40 by default]
+
+The old reference data in bin/input is replaced. After checking the new data,
+copy the files *_time_window.xml to the folder regression_test_tool of the source.
+"""
+import pathlib
+import subprocess
 import sys
 
-path = os.path.abspath('../../../../../PythonScriptStore/RegressionTest')
-sys.path.append(path)
-from regression_test_base_tool import SphinxsysRegressionTest
+CASE_NAME = "test_3d_dambreak"
 
+number_of_runs = int(sys.argv[1]) if len(sys.argv) > 1 else 40
+input_folder = pathlib.Path(__file__).resolve().parent
+bin_folder = input_folder.parent
 
-"""
-case name: test_3d_dambreak
-"""
+for old_reference in input_folder.glob("*_time_window.xml"):
+    old_reference.unlink()
 
-case_name = "test_3d_dambreak"
-body_name = "WaterBody"
-parameter_name = "TotalMechanicalEnergy"
-body_name_1 = "FluidObserver"
-parameter_name_1 = "Pressure"
-
-number_of_run_times = 0
-converged = 0
-sphinxsys = SphinxsysRegressionTest(case_name, body_name, parameter_name)
-sphinxsys_1 = SphinxsysRegressionTest(case_name, body_name_1, parameter_name_1)
-clean_input_folder(sphinxsys.input_file_path)
-
-
-while True:
-    print("Now start a new run......")
-    sphinxsys.run_case()
-    number_of_run_times += 1
-    converged = sphinxsys.read_dat_file()
-    converged_1 = sphinxsys_1.read_dat_file()
-    print("Please note: This is the", number_of_run_times, "run!")
-    if number_of_run_times <= 200:
-        if (converged == "true") and (converged_1 == "true"):
-            print("The tested parameters of all variables are converged, and the run will stop here!")
-            break
-        elif converged != "true":
-            print("The tested parameters of", sphinxsys.sphinxsys_parameter_name, "are not converged!")
-            continue
-        elif converged_1 != "true":
-            print("The tested parameters of", sphinxsys_1.sphinxsys_parameter_name, "are not converged!")
-            continue
-    else:
-        print("It's too many runs but still not converged, please try again!")
-        break
+for run in range(number_of_runs):
+    print(f"Reference run {run + 1} of {number_of_runs}", flush=True)
+    subprocess.run([str(bin_folder / CASE_NAME), "--regression=true", "--state_recording=false"],
+                   cwd=bin_folder, check=True, stdout=subprocess.DEVNULL)

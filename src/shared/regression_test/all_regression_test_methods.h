@@ -34,5 +34,6 @@
 #include "ensemble_average_method.hpp"
 #include "regression_test_base.hpp"
 #include "time_average_method.hpp"
+#include "time_window_method.hpp"
 
 #endif // ALL_REGRESSION_TEST_METHODS_H

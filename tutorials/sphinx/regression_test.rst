@@ -23,6 +23,13 @@ and/or :code:`BodyReducedQuantityRecording`  to be inherited by regression testi
 or :code:`RegressionTestDynamicTimeWarping`.
 The curve type of the monitored time-series data determines which method is more suitable to use.
 
+For chaotic flows, such as a dam break after the impact, two correct runs differ at any given instant.
+In this case, use :code:`RegressionTestTimeWindow`, which compares averages over time windows 
+with the scatter of a number of reference runs, see the :code:`test_3d_dambreak` test case.
+Its method :code:`generateDataBase(end_time, number_of_windows)` adds one reference run to the database in each execution, 
+at least 10 (better 40) are required, and there is no convergence criterion.
+Small perturbations of the reference runs let the scatter also cover other compilers, devices and numbers of threads.
+
 
 Generate database 
 ------------------------------
