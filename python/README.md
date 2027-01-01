@@ -1,6 +1,6 @@
 # The Python package `hyle`
 
-Simulates a liquid with a free surface and solids (containers, tools, floating objects) in many environments
+Simulates a liquid with a free surface, or a granular material, and solids (containers, tools, floating objects) in many environments
 at the same time. The data stay in the memory of the GPU and are shared with PyTorch without copying them.
 
 ## Build
@@ -54,6 +54,8 @@ velocities[:, 0, 0] = 0.1
   `simulation.fluid.ordered("Velocity")` is sorted by environment, always with the same order of the particles.
   Its memory is used again by the next call with the same name: use `clone()` to keep the values.
 - `simulation.fluid.names` lists the available data.
+- `scene.set_granular(shape, density, friction_angle)` is a dry granular material such as sand instead of the liquid.
+  Its particles are `simulation.granular`, those of a liquid `simulation.fluid`, and `simulation.medium` is either of them.
 - Solids are fixed, move with given velocities (`moving=True`) or are free (`density=...`), i.e. moved by the liquid,
   the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
 - `add_solid(..., moving=True, density=..., max_force=..., max_torque=...)` is a driven solid, e.g. a tool held by a robot:
@@ -94,7 +96,8 @@ for target in joints:
   `robot.Arm` or `robot.Gripper`: its file, the initial joint positions, and the point between the fingers. An arm needs one
   position actuator for each joint, and a gripper a single actuator.
 - Objects are made of boxes and cylinders, which are used for the liquid and for the contact in MuJoCo.
-- The motion and the forces are exchanged every 10 ms. `simulation.liquid` is the `hyle.Simulation`, and `simulation.data` is a
+- The motion and the forces are exchanged every 10 ms, and every 4 ms with a granular material. If an object is much
+  lighter than the sand in or around it and not held firmly, the simulation can still fail. Then use `cell.build(interval=0.002)`. `simulation.liquid` is the `hyle.Simulation`, and `simulation.data` is a
   list with the `mujoco.MjData` of each environment.
 - `simulation.render(env, camera)` draws the robot and the particles of the liquid.
 - The robot itself is not in contact with the liquid, and the planned path is not checked for collisions.
@@ -104,10 +107,10 @@ for target in joints:
 ## Recording
 
 `hyle.recording.Recorder` writes episodes in the format IRE-v1. It needs `pyarrow` and `imageio-ffmpeg`.
-[examples/record_pouring.py](examples/record_pouring.py) is a complete example:
+[examples/record_episodes.py](examples/record_episodes.py) is a complete example:
 
 ```
-python examples/record_pouring.py <folder> <session id> 8                       # 8 episodes
+python examples/record_episodes.py pouring <folder> <session id> 8              # 8 episodes, or scooping
 python tools/validate_ire.py <folder>/ire_v1/<session id>                       # checks the files, writes VALIDATION.md
 python tools/ire_views.py sft <folder>/ire_v1/<session id> <new folder>         # for imitation learning
 python tools/ire_views.py icl <folder>/ire_v1/<session id> <new folder>         # as context for a policy
@@ -119,11 +122,12 @@ python tools/ire_views.py icl <folder>/ire_v1/<session id> <new folder>         
   The converted data do not contain them.
 - The images are drawn by other processes after each episode, so that the simulation does not wait for them.
 - The view `sft` has the layout of a LeRobot dataset v2.1. It was not tested with the LeRobot package.
-- Water is drawn as small balls, so the images are not realistic.
+- Water and sand are drawn as small balls, so the images are not realistic.
 
 ## Examples
 
 [examples/robot_pouring.py](examples/robot_pouring.py) lets a robot grasp a cup and pour the water into a bowl.
+[examples/robot_scooping.py](examples/robot_scooping.py) lets a robot take sand from a bin with a scoop and put it into a bowl.
 [examples/pouring.py](examples/pouring.py) pours water from a cup into a bowl.
 [examples/stirring.py](examples/stirring.py) stirs water with floating and sunken balls and reads the torque on the rod.
 [examples/filling.py](examples/filling.py) fills cups from a faucet, which is closed when the target is reached.
@@ -141,9 +145,17 @@ the artificial speed of sound (`max_speed`), and the pressure is too high near t
 right within 5 %, but the motion is damped too much: the first trough is 16 to 24 % too small. This does not improve with
 a smaller spacing, and the cause is not known. Water at rest also keeps a velocity of some cm/s.
 
+[validation/granular_collapse.py](validation/granular_collapse.py) computes the collapse of a column of sand and compares the
+deposit with laws found in experiments. For a friction angle of 30 degrees and equal height and radius, the radius increases by 1.30
+(experiments 1.24) and the final height is 0.61 (0.58) with 40 spacings in the radius. With only 10 spacings, the radius increases
+by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends more on the friction angle than in experiments.
+
 ## Limits
 
-- One liquid, which is weakly compressible. There is no surface tension and no air.
+- One liquid or one granular material, which are weakly compressible. There is no surface tension and no air.
+- The granular material is a continuum: single grains, lumps and segregation are not computed.
+  It sticks to all solids as if they were rough. Do not press it against a wall with a tool driven by given velocities:
+  if it can not get out of the way, the simulation fails. Inlets are only for liquids.
 - Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
   Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
 - The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop

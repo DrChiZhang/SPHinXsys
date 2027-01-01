@@ -28,7 +28,7 @@ and contact do not need remeshing. The aims of Hyle are:
 
 ## What works today
 
-The project is under development. The Python interface covers liquids and rigid bodies. Other materials are available in C++ only.
+The project is under development. The Python interface covers liquids, granular materials and rigid bodies. Other materials are available in C++ only.
 
 | | Python, many environments | C++ |
 |---|:---:|:---:|
@@ -36,9 +36,9 @@ The project is under development. The Python interface covers liquids and rigid 
 | Rigid bodies: fixed, moving, free, or driven with limited force | yes | yes |
 | Contact and joints (fixed, hinge, slider, ball) | yes | yes |
 | Inlets and outlets | yes | yes |
-| Forces and torques of the liquid on solids | yes | yes |
+| Forces and torques of the material on solids | yes | yes |
 | Elastic and plastic solids | – | yes |
-| Granular materials | – | yes |
+| Dry granular materials such as sand, as a continuum | yes | yes |
 | Shells, muscles, heat and mass transfer | – | yes, partly on the CPU only |
 | Robot arms and grippers, simple images, computed by MuJoCo | yes | – |
 | Recorded episodes of robots for training | yes | – |
@@ -50,7 +50,7 @@ What this means for the tasks we aim at:
 | Pouring and filling | examples in Python, also with a robot |
 | Stirring | example in Python, forces not compared with experiments |
 | Underwater and floating objects | possible in Python, but floating objects are damped too much |
-| Scooping granular materials | C++ only, no robot tool yet |
+| Scooping granular materials | example with a robot, the force on the tool is not compared with experiments |
 | Handling soft tissue | C++ only, no robot tool yet |
 
 ## Robots
@@ -60,7 +60,7 @@ What this means for the tasks we aim at:
 *Franka Panda, Franka FR3 and UR5e with the Franka hand or the Robotiq 2F-85. The cup is held by friction, and the arm feels the
 weight of the water. From [python/examples/robot_pouring.py](python/examples/robot_pouring.py).*
 
-`hyle.robot` connects the liquid with [MuJoCo](https://github.com/google-deepmind/mujoco), which computes the robot and the
+`hyle.robot` connects the liquid or the sand with [MuJoCo](https://github.com/google-deepmind/mujoco), which computes the robot and the
 contact with the objects. Arms and grippers are chosen by name, and other ones are added with a few lines. MuJoCo is optional.
 
 `hyle.recording` records episodes with the states and the images of several cameras, the actions, what was reached, and the result,
@@ -142,8 +142,7 @@ The scripts are in [python/validation](python/validation). All open problems are
 
 1. Correct the damping of floating objects and the motion of water at rest.
 2. Compare forces on tools with experiments.
-3. Bring granular and soft materials to the batched Python interface.
-4. Add robot tasks with these materials: scooping, pressing and gripping.
+3. Bring elastic soft bodies to the batched Python interface, and add robot tasks with them: pressing and gripping.
 
 ## Differences from SPHinXsys
 

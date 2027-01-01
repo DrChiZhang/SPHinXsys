@@ -1,4 +1,4 @@
-"""Images of a robot and the particles of a liquid, drawn by MuJoCo. Used by :mod:`hyle.robot`, and as a separate process by
+"""Images of a robot and the particles of a liquid or a granular material, drawn by MuJoCo. Used by :mod:`hyle.robot`, and as a separate process by
 :mod:`hyle.recording`: ``python drawing.py <folder with states.npz>``, which does not need the other parts of the package."""
 import json
 import os
@@ -8,19 +8,20 @@ import sys
 import mujoco
 import numpy as np
 
-WATER = np.array((0.16, 0.47, 0.84, 1.0), np.float32)
+WATER, SAND = (0.16, 0.47, 0.84, 1.0), (0.80, 0.64, 0.40, 1.0)
 
 
 def create_renderer(model, particles, width, height):
     return mujoco.Renderer(model, height, width, max_geom=model.ngeom + particles + 1000)
 
 
-def draw(renderer, model, data, positions, spacing, camera=None):
+def draw(renderer, model, data, positions, spacing, camera=None, color=WATER):
     """``data`` has to contain the positions of the bodies, e.g. by ``mujoco.mj_forward``."""
     renderer.update_scene(data, -1 if camera is None else camera)
     scene, matrix, size = renderer.scene, np.eye(3).ravel(), np.full(3, 0.6 * spacing)
+    color = np.array(color, np.float32)
     for position in np.asarray(positions, float)[:scene.maxgeom - scene.ngeom]:
-        mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, size, position, matrix, WATER)
+        mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, size, position, matrix, color)
         scene.ngeom += 1
     return renderer.render()
 
@@ -55,7 +56,7 @@ def write_videos(folder):
         mujoco.mj_forward(model, data)
         water = positions[ends[k - 1] if k else 0:ends[k]]
         for name, writer in writers.items():
-            writer.stdin.write(draw(renderer, model, data, water, task["spacing"], name).tobytes())
+            writer.stdin.write(draw(renderer, model, data, water, task["spacing"], name, task["color"]).tobytes())
     for name, writer in writers.items():
         writer.stdin.close()
         if writer.wait() != 0:

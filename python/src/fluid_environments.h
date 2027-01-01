@@ -22,7 +22,7 @@
  * ------------------------------------------------------------------------- */
 /**
  * @file 	fluid_environments.h
- * @brief 	A liquid with a free surface and moving containers in many environments, for the Python interface.
+ * @brief 	A liquid or a granular material and moving solids in many environments, for the Python interface.
  * @details The numerical methods are fixed here, so that only this class is compiled for the device.
  * @author	Chi Zhang and Xiangyu Hu
  */
@@ -71,10 +71,12 @@ struct SceneDescription
     Real spacing = 0.0;
     UnsignedInt environments = 1;
     Real gap = 0.0;
-    SharedPtr<Shape> fluid; /**< not required with an inlet */
+    SharedPtr<Shape> fluid; /**< or the granular material, not required with an inlet */
     Real density = 1000.0;
     Real max_speed = 1.0; /**< expected maximum, the speed of sound is 10 times of it */
     Real viscosity = 0.0; /**< dynamic viscosity */
+    bool is_granular = false; /**< instead of a liquid, elastic below the yield stress of Drucker and Prager */
+    Real friction_angle = 0.0, cohesion = 0.0, poisson_ratio = 0.3;
     Vecd gravity = Vecd(0.0, 0.0, -9.81);
     StdVec<SolidDescription> solids;
     StdVec<JointDescription> joints;
