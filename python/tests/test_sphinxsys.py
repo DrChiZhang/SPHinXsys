@@ -244,8 +244,108 @@ class Simulation(unittest.TestCase):
         with self.assertRaisesRegex(sph.Error, "forces=True"):
             dambreak(1).forces
 
+    def test_floating_solid(self):
+        scene = sph.Scene(-WALL * np.ones(3), (1.2 + WALL, 1.2 + WALL, 1 + WALL), DP, num_envs=3, gravity=(0, 0, -1))
+        scene.set_fluid(sph.box((0, 0, 0), (1.2, 1.2, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
+        scene.add_solid("tank", tank((1.2, 1.2, 1)))
+        scene.add_solid("raft", sph.box((0.4, 0.4, 0.4), (0.8, 0.8, 0.6)), density=0.6)
+        simulation = scene.build()
+        mass = 0.4 * 0.4 * 0.2 * 0.6
+        np.testing.assert_allclose(simulation.masses.numpy(), [[0, mass]] * 3, rtol=1e-5)
+        inertia = mass / 12 * np.diag([0.2, 0.2, 0.32])
+        np.testing.assert_allclose(simulation.inertias.numpy()[0, 1], inertia, atol=1e-6)
+        simulation.set_mass("raft", mass / 2, envs=[1])
+        np.testing.assert_allclose(simulation.inertias.numpy()[1, 1], inertia / 2, atol=1e-6)
+        angle = np.radians(20)  # the last one is released with an inclination and returns
+        rotations = simulation.rotations.numpy()
+        rotations[2, 1] = [[np.cos(angle), 0, np.sin(angle)], [0, 1, 0], [-np.sin(angle), 0, np.cos(angle)]]
+        simulation.rotations.assign(rotations)
+        simulation.step(4.0)
+        heights = []
+        for _ in range(12):
+            simulation.step(0.25)
+            heights.append(0.5 + simulation.translations.numpy()[:, 1, 2])
+        upright = simulation.rotations.numpy()[:, 1, 2, 2]
+        self.assertGreater(upright.min(), np.cos(np.radians(6)))
+        volume = simulation.fluid.particles_per_env * DP**3
+        draft = np.array([0.12, 0.06, 0.12])
+        expected = (volume + 0.16 * draft) / 1.44 - draft + 0.1
+        np.testing.assert_allclose(np.mean(heights, axis=0), expected, atol=0.7 * DP)
+        self.assertGreater(np.mean(heights, axis=0)[1], np.mean(heights, axis=0)[0] + 0.03)
+        np.testing.assert_array_equal(simulation.translations.numpy()[:, 0], 0.0)
+        simulation.reset([1])
+        np.testing.assert_allclose(simulation.masses.numpy()[:, 1], mass, rtol=1e-5)
+        np.testing.assert_allclose(simulation.translations.numpy()[1], 0.0)
+        with self.assertRaisesRegex(sph.Error, "not free"):
+            simulation.set_mass("tank", 1.0)
+        with self.assertRaisesRegex(sph.Error, "positive"):
+            simulation.set_mass("raft", 0.0)
+        with self.assertRaisesRegex(sph.Error, "is free"):
+            scene.add_solid("other", sph.sphere((0, 0, 0), 1), moving=True, density=1.0)
+
+    def test_contact_of_solids(self):
+        scene = sph.Scene(-WALL * np.ones(3), (2.4 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=3, friction=0.3)
+        scene.set_fluid(sph.box((2.2, 0, 0), (2.4, 1, 0.1)), density=1.0, max_speed=1.5)  # away from the block
+        scene.add_solid("tank", tank((2.4, 1, 1)))
+        scene.add_solid("block", sph.box((0.3, 0.3, 0), (0.7, 0.7, 0.3)), density=2.0)
+        simulation = scene.build()
+        weight = 0.4 * 0.4 * 0.3 * 2.0
+        simulation.set_gravity([[0, 0, -1], [0.15, 0, -1], [0.6, 0, -1]])  # the limit of sticking is 0.3
+        simulation.step(0.8)
+        contact = simulation.contact_forces.numpy()
+        np.testing.assert_allclose(contact[:, 1, 2], weight, rtol=0.05)
+        np.testing.assert_allclose(contact[:, 1, 0], [0, -0.15 * weight, -0.3 * weight], atol=0.05 * weight)
+        np.testing.assert_allclose(contact.sum(axis=1), 0.0, atol=1e-5)
+        np.testing.assert_array_equal(simulation.forces.numpy()[:, 1], 0.0)
+        translation = simulation.translations.numpy()[:, 1]
+        np.testing.assert_allclose(translation[:, 2], 0.0, atol=0.1 * DP)
+        np.testing.assert_allclose(translation[:, 0], [0, 0, 0.5 * 0.3 * 0.8**2], atol=0.02)
+
+    def test_collision_of_free_solids(self):
+        scene = sph.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=2, gravity=(0, 0, 0))
+        scene.set_fluid(sph.box((0, 0, 0), (0.2, 0.2, 0.2)), density=1.0, max_speed=1.5)
+        scene.add_solid("tank", tank((2, 1, 1)))
+        scene.add_solid("first", sph.box((0.5, 0.3, 0.4), (0.8, 0.6, 0.7)), density=2.0)
+        scene.add_solid("second", sph.sphere((1.2, 0.5, 0.6), 0.2), density=0.5)
+        simulation = scene.build()
+        simulation.set_velocity("first", (0.5, 0, 0), envs=[1])
+        mass = simulation.masses.numpy()[0, 1:]
+        inertia = simulation.inertias.numpy()[0, 1:]
+        centers = np.array([[0.65, 0.45, 0.55], [1.2, 0.5, 0.6]])
+
+        def momenta():
+            velocity = simulation.velocities.numpy()[:, 1:]
+            position = centers + simulation.translations.numpy()[:, 1:]
+            rotation = simulation.rotations.numpy()[:, 1:]
+            spin = np.einsum("knij,njl,knml,knm->kni", rotation, inertia, rotation, simulation.angular_velocities.numpy()[:, 1:])
+            linear = mass[:, None] * velocity
+            return linear.sum(axis=1), (spin + np.cross(position, linear)).sum(axis=1)
+
+        before = momenta()
+        simulation.step(1.0)
+        after = momenta()
+        velocity = simulation.velocities.numpy()
+        self.assertGreater(velocity[1, 2, 0], velocity[1, 1, 0] + 0.1)  # separated again
+        self.assertGreater(np.abs(simulation.angular_velocities.numpy()[1, 1:]).max(), 0.05)
+        np.testing.assert_allclose(after[0], before[0], atol=1e-5)
+        np.testing.assert_allclose(after[1], before[1], atol=1e-3)
+        np.testing.assert_array_equal(velocity[0], 0.0)
+
     def test_divergence(self):
         undisturbed, simulation = dambreak(3), dambreak(3)
+        self.check_divergence(simulation, undisturbed)
+
+    def test_divergence_with_free_solid(self):
+        def create():
+            scene = sph.Scene(-WALL * np.ones(3), (0.8 + WALL,) * 3, DP, num_envs=3, gravity=(0, 0, -1))
+            scene.set_fluid(sph.box((0, 0, 0), (0.8, 0.8, 0.4)), density=1.0, max_speed=2.0)
+            scene.add_solid("tank", tank((0.8, 0.8, 0.8)))
+            scene.add_solid("ball", sph.sphere((0.4, 0.4, 0.4), 0.15), density=0.5)
+            return scene.build()
+
+        self.check_divergence(create(), create())
+
+    def check_divergence(self, simulation, undisturbed):
         for value in (np.nan, 1.0e3):
             env = simulation.fluid["EnvironmentID"].numpy()
             velocity = simulation.fluid["Velocity"].numpy()

@@ -50,6 +50,7 @@
 #include "all_physical_dynamics.h"
 #include "all_regression_test_methods.h"
 #include "base_body_part.hpp"
+#include "environment_contact.h"
 #include "environment_control.h"
 #include "environment_force.h"
 #include "environment_reduce.h"

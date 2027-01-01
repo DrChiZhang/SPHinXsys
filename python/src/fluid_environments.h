@@ -44,6 +44,7 @@ struct SolidDescription
     SharedPtr<Shape> shape;
     bool is_moving = false;
     Vecd center = Vecd::Zero(); /**< of the rotation */
+    Real density = 0.0;         /**< positive for a free body, which is moved by the liquid and the gravity */
 };
 
 /** Everything is given in the frame of one environment. */
@@ -60,6 +61,7 @@ struct SceneDescription
     Vecd gravity = Vecd(0.0, 0.0, -9.81);
     StdVec<SolidDescription> solids;
     bool has_forces = false; /**< compute the forces of the liquid on the solids */
+    Real friction = 0.3;     /**< coefficient for contacts of free solids */
 };
 
 /** Describes data in the memory of the device or of the host, without owning it. */
@@ -117,7 +119,9 @@ class FluidEnvironments
      *  It is overwritten by the next call with the same body and name. */
     DataDescription orderedParticleData(const std::string &body, const std::string &name);
     /** "Gravity", "Origin", and for the solids "Velocity", "AngularVelocity", "Translation" and "Rotation",
-     *  with the forces also "AverageForce" and "AverageTorque" of the last step. */
+     *  with the forces also "AverageForce" and "AverageTorque" of the last step,
+     *  with free solids also "ContactAverageForce" and "ContactAverageTorque".
+     *  "Mass" and "Inertia" can also be changed, they are zero for solids which are not free. */
     DataDescription environmentData(const std::string &name);
 
     /** One value for each environment. */

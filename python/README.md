@@ -1,6 +1,6 @@
 # Python module
 
-Simulates a liquid with a free surface and fixed or moving solids (containers, tools) in many environments
+Simulates a liquid with a free surface and solids (containers, tools, floating objects) in many environments
 at the same time. The data stay in the memory of the GPU and are shared with PyTorch without copying them.
 
 ## Build
@@ -54,15 +54,25 @@ velocities[:, 0, 0] = 0.1
   `simulation.fluid.ordered("Velocity")` is sorted by environment, always with the same order of the particles.
   Its memory is used again by the next call with the same name: use `clone()` to keep the values.
 - `simulation.fluid.names` lists the available data.
+- Solids are fixed, move with given velocities (`moving=True`) or are free (`density=...`), i.e. moved by the liquid,
+  the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
+- With `Scene(..., forces=True)` or a free solid, `forces` and `torques` are those of the liquid on the solids,
+  averaged over the last `step()`. `contact_forces` are those between solids, if one of them is free.
 - `save_state()` and `reset(envs, state)` keep and restore states in the memory of the GPU.
 - `DivergenceError.environments` lists the environments in which the simulation failed. Reset them to continue.
 
 [examples/pouring.py](examples/pouring.py) pours water from a cup into a bowl.
+[examples/stirring.py](examples/stirring.py) stirs water with floating and sunken balls and reads the torque on the rod.
 
 ## Limits
 
 - One liquid, which is weakly compressible. There is no surface tension and no air.
-- Solids have given velocities. The forces of the liquid on them are not available yet, so that nothing floats.
+- Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
+  Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
+- The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop
+  at other ones. A solid lying on the ground is not lifted by the buoyancy until the liquid gets below it.
+- There are no joints between solids. Free solids start at rest and are homogeneous, other values can be assigned to
+  `velocities`, `masses` and `inertias`.
 - All environments have the same geometry, number of particles and time step. A violent flow in one of them
   reduces the time step of all.
 - The time step is proportional to the spacing and inversely proportional to `max_speed`.

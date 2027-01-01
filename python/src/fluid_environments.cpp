@@ -128,11 +128,13 @@ const SceneDescription &checkScene(const SceneDescription &scene)
     require(!scene.solids.empty(), "the scene has no solid");
     require(scene.density > 0.0 && scene.max_speed > 0.0, "the density and the maximum speed have to be positive");
     require(scene.viscosity >= 0.0, "the viscosity must not be negative");
+    require(scene.friction >= 0.0, "the friction must not be negative");
     std::set<std::string> names;
     for (const SolidDescription &solid : scene.solids)
     {
         require(solid.shape != nullptr, "solid '" + solid.name + "' has no shape");
         require(names.insert(solid.name).second, "there are two solids with the name '" + solid.name + "'");
+        require(solid.density >= 0.0, "the density of solid '" + solid.name + "' must not be negative");
         BoundingBoxd bounds = solid.shape->getBounds();
         Real tolerance = 1.0e-3 * scene.spacing;
         require((bounds.lower_ - scene.bounds.lower_).minCoeff() > -tolerance &&
@@ -351,6 +353,8 @@ class FluidEnvironments::Implementation
         };
     };
     UniquePtr<Forces> forces_;
+    UniquePtr<EnvironmentContactCK<Policy>> contact_force_; /**< with free solids */
+    UniquePtr<EnvironmentForceCK<Policy>> total_contact_force_;
     UniquePtr<BodyStatesRecordingToVtpCK<Policy>> recording_;
 
     struct BodyData
@@ -424,10 +428,25 @@ class FluidEnvironments::Implementation
         {
             viscous_force_ = makeUnique<InteractionDynamicsCK<Policy, fluid_dynamics::ViscousForceWithWallCK>>(inner_, contact_);
         }
+        bool is_any_free = false;
+        for (size_t n = 0; n != scene_.solids.size(); ++n)
+        {
+            if (scene_.solids[n].density > 0.0)
+            {
+                is_any_free = scene_.has_forces = true;
+                motion_.setFree(n, motion_.computeMassProperties(n, scene_.solids[n].density));
+            }
+        }
         if (scene_.has_forces)
             forces_ = makeUnique<Forces>(solids_, fluid_, motion_, scene_.viscosity > 0.0);
+        if (is_any_free)
+        {
+            contact_force_ = makeUnique<EnvironmentContactCK<Policy>>(motion_, scene_.density, sound_speed_, scene_.friction);
+            total_contact_force_ = makeUnique<EnvironmentForceCK<Policy>>(
+                motion_, StdVec<std::string>{"ContactForce"}, "Contact", true);
+        }
         for (const SolidDescription &solid : scene_.solids)
-            is_any_moving_ = is_any_moving_ || solid.is_moving;
+            is_any_moving_ = is_any_moving_ || solid.is_moving || solid.density > 0.0;
         setupBodyData(fluid_data_, fluid_);
         setupBodyData(solids_data_, solids_);
         reference_acoustic_dt_ = Real(0.6) * fluid_.getSPHAdaptation().MinimumSmoothingLength() / sound_speed_;
@@ -523,6 +542,8 @@ class FluidEnvironments::Implementation
         gravity_.exec();
         if (forces_)
             forces_->total_->startAverage();
+        if (total_contact_force_)
+            total_contact_force_->startAverage();
 
         bool is_last = false;
         for (double remaining = duration; !is_last;)
@@ -559,6 +580,11 @@ class FluidEnvironments::Implementation
                     forces_->pressure_force_.exec(Real(dt));
                     forces_->total_->exec(Real(dt));
                 }
+                if (contact_force_)
+                {
+                    contact_force_->exec(Real(dt));
+                    total_contact_force_->exec(Real(dt));
+                }
                 time_ += dt;
                 ++acoustic_steps_;
             }
@@ -569,6 +595,8 @@ class FluidEnvironments::Implementation
         }
         if (forces_)
             forces_->total_->finishAverage();
+        if (total_contact_force_)
+            total_contact_force_->finishAverage();
         system_.svPhysicalTime().setValue(Real(time_));
         checkDivergence();
         synchronize(); // the data may be used by other libraries

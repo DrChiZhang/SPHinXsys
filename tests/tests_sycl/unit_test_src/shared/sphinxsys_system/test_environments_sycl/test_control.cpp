@@ -66,3 +66,31 @@ TEST(environment_control, pose_of_solid_body)
     tanks.motion.exec(0.0);
     EXPECT_LT(difference(get("Position"), pos0), 1.0e-6);
 }
+
+TEST(environment_control, free_motion_without_forces)
+{
+    Tanks tanks(2);
+    RigidBodyMassProperties properties = tanks.motion.computeMassProperties(0, 2.0);
+    EXPECT_LT((properties.mass_center_ - 0.5 * tank).norm(), 1.0e-4);
+    properties.inertia_ = Vec3d(1.0, 2.0, 3.0).asDiagonal();
+    tanks.motion.setFree(0, properties);
+    // near the unstable axis, so that the body tumbles
+    const Vec3d velocity(0.1, 0.5, 0.0), angular_velocity(0.01, 3.0, 0.02);
+    tanks.motion.setVelocity(1, velocity, angular_velocity);
+    const Real dt = 0.002, time = 6.0;
+    Real minimum = 1.0;
+    auto rotation = [&]() -> Mat3d
+    { return tanks.environments.getValue(MainExecutionPolicy{}, tanks.motion.dvRotation(), 1); };
+    for (int i = 0; i != int(time / dt + 0.5); ++i)
+    {
+        tanks.motion.exec(dt);
+        minimum = SMIN(minimum, rotation()(1, 1));
+    }
+    EXPECT_LT(minimum, -0.9); // the intermediate axis has turned over
+    Vec3d omega = tanks.environments.getValue(MainExecutionPolicy{}, tanks.motion.dvAngularVelocity(), 1);
+    Mat3d inertia = rotation() * properties.inertia_ * rotation().transpose();
+    EXPECT_LT((inertia * omega - properties.inertia_ * angular_velocity).norm(), 2.0e-3);
+    EXPECT_NEAR(omega.dot(inertia * omega), angular_velocity.dot(properties.inertia_ * angular_velocity), 5.0e-3);
+    Vec3d translation = tanks.environments.getValue(MainExecutionPolicy{}, tanks.motion.dvTranslation(), 1);
+    EXPECT_LT((translation - (velocity * time + 0.5 * default_gravity * time * (time + dt))).norm(), 1.0e-3);
+}

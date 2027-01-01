@@ -39,7 +39,8 @@ namespace SPH
  * @class EnvironmentForceCK
  * @brief Add up given forces of the particles, e.g. "PressureForceFromFluid", for each component and environment.
  * @details The results are the variables "Force" and "Torque" of the motion, and their averages over a period,
- * all in the frame of the environment. The particles of the body must not be sorted.
+ * all in the frame of the environment. Another object with is_added=true adds its forces to those of the motion,
+ * but has its own averages. These are distinguished by the name. The particles of the body must not be sorted.
  * The particles of each component are divided into chunks, so that the result does not depend on the scheduling.
  */
 template <class ExecutionPolicy>
@@ -57,6 +58,7 @@ class EnvironmentForceCK : public BaseDynamics<void>
     VectorVariable *dv_average_force_, *dv_average_torque_;
     UniquePtr<DiscreteVariable<UnsignedInt>> dv_particles_, dv_chunk_begin_, dv_chunk_body_, dv_first_chunk_;
     UniquePtr<VectorVariable> dv_chunk_force_, dv_chunk_torque_;
+    bool is_added_;
     Real averaged_time_ = 0.0;
 
     static UniquePtr<DiscreteVariable<UnsignedInt>> createIndexes(const std::string &name, const StdVec<UnsignedInt> &values)
@@ -79,9 +81,10 @@ class EnvironmentForceCK : public BaseDynamics<void>
 
   public:
     /** To be defined after the methods computing the forces. */
-    EnvironmentForceCK(EnvironmentMotionCK<ExecutionPolicy> &motion, const StdVec<std::string> &force_names)
+    EnvironmentForceCK(EnvironmentMotionCK<ExecutionPolicy> &motion, const StdVec<std::string> &force_names,
+                       const std::string &name = "", bool is_added = false)
         : BaseDynamics<void>(), motion_(motion), environments_(motion.getEnvironments()),
-          bodies_(environments_.NumberOfEnvironments() * motion.NumberOfComponents())
+          bodies_(environments_.NumberOfEnvironments() * motion.NumberOfComponents()), is_added_(is_added)
     {
         SPHBody &body = motion.getSPHBody();
         BaseParticles &particles = body.getBaseParticles();
@@ -93,9 +96,9 @@ class EnvironmentForceCK : public BaseDynamics<void>
             dv_particle_forces_.push_back(particles.template getVariableByName<Vecd>(name));
         dv_pos_ = particles.template getVariableByName<Vecd>("Position");
         dv_average_force_ = environments_.template registerVariable<Vec3d>(
-            body.Name() + "AverageForce", Vec3d::Zero(), motion.NumberOfComponents());
+            body.Name() + name + "AverageForce", Vec3d::Zero(), motion.NumberOfComponents());
         dv_average_torque_ = environments_.template registerVariable<Vec3d>(
-            body.Name() + "AverageTorque", Vec3d::Zero(), motion.NumberOfComponents());
+            body.Name() + name + "AverageTorque", Vec3d::Zero(), motion.NumberOfComponents());
 
         UnsignedInt *environment_id = environments_.dvEnvironmentID(particles)->Data();
         UnsignedInt *component_id = motion.dvComponentID()->Data();
@@ -188,6 +191,7 @@ class EnvironmentForceCK : public BaseDynamics<void>
 
         Vec3d *force = motion_.dvForce()->DelegatedData(ex_policy);
         Vec3d *torque = motion_.dvTorque()->DelegatedData(ex_policy);
+        const bool is_added = is_added_;
         Vec3d *average_force = dv_average_force_->DelegatedData(ex_policy);
         Vec3d *average_torque = dv_average_torque_->DelegatedData(ex_policy);
         generic_for(ex_policy, IndexRange(0, bodies_),
@@ -200,8 +204,8 @@ class EnvironmentForceCK : public BaseDynamics<void>
                             total_force += chunk_force[chunk];
                             total_torque += chunk_torque[chunk];
                         }
-                        force[m] = total_force;
-                        torque[m] = total_torque;
+                        force[m] = is_added ? Vec3d(force[m] + total_force) : total_force;
+                        torque[m] = is_added ? Vec3d(torque[m] + total_torque) : total_torque;
                         average_force[m] += total_force * dt;
                         average_torque[m] += total_torque * dt;
                     });

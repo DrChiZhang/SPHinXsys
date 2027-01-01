@@ -31,10 +31,11 @@ class Scene:
     also when they are moved, and the liquid, also when it is spilled. Otherwise, neighboring environments
     have an influence on each other. ``spacing`` is the distance of the particles. Walls should be at least
     4 spacings thick, because thinner ones do not hold back the liquid reliably. ``forces`` are those of the liquid on the solids,
-    see ``Simulation.forces``, which need additional time.
+    see ``Simulation.forces``, which need additional time. ``friction`` is the coefficient for the contact of
+    free solids with each other and with the other ones.
     """
 
-    def __init__(self, lower, upper, spacing, num_envs=1, gravity=(0.0, 0.0, -9.81), gap=0.0, forces=False):
+    def __init__(self, lower, upper, spacing, num_envs=1, gravity=(0.0, 0.0, -9.81), gap=0.0, forces=False, friction=0.3):
         self._description = _sphinxsys.SceneDescription()
         self._description.set_bounds(lower, upper)
         self._description.spacing = spacing
@@ -42,6 +43,8 @@ class Scene:
         self._description.gravity = gravity
         self._description.gap = gap
         self._description.has_forces = forces
+        self._description.friction = friction
+        self._has_free_solids = False
         self._solids = {}
 
     def set_fluid(self, shape, density=1000.0, max_speed=1.0, viscosity=0.0):
@@ -53,12 +56,23 @@ class Scene:
         self._description.max_speed = max_speed
         self._description.viscosity = viscosity
 
-    def add_solid(self, name, shape, moving=False, center=None):
-        """Moving solids rotate about ``center``, by default the center of the bounds of the shape."""
+    def add_solid(self, name, shape, moving=False, center=None, density=None):
+        """A solid is fixed, moves with given velocities (``moving=True``) or is free (with a ``density``),
+        so that it is moved by the liquid and the gravity. Moving solids rotate about ``center``, by default
+        the center of the bounds of the shape, free ones about their mass center. Free solids need ``forces``,
+        which are computed also if this is not requested."""
+        if density is not None:
+            if not density > 0.0:
+                raise Error(f"the density of solid '{name}' has to be positive, but is {density}")
+            if moving or center is not None:
+                raise Error(f"solid '{name}' with a density is free, so that it can not have a given motion or center")
         if center is None:
             center = 0.5 * np.add(*shape.bounds)
-        self._description.add_solid(name, shape, moving, center)
-        self._solids[name] = moving
+        self._description.add_solid(name, shape, moving, center, density or 0.0)
+        self._solids[name] = moving or density is not None
+        if density is not None:
+            self._description.has_forces = True
+            self._has_free_solids = True
 
     def build(self):
         return Simulation(self)
@@ -106,6 +120,7 @@ class Simulation:
         self._moving = dict(scene._solids)
         self._solid_index = {name: index for index, name in enumerate(self._moving)}
         self._has_forces = scene._description.has_forces
+        self._has_free_solids = scene._has_free_solids
         self._simulation = _sphinxsys.Simulation(scene._description)
         self.fluid = _Body(self._simulation, "fluid")
         self.solids = _Body(self._simulation, "solids")
@@ -204,17 +219,54 @@ class Simulation:
         """(environments, solids, 3), as the forces and about the centers, which move with the solids."""
         return self._force_data("AverageTorque")
 
+    @property
+    def contact_forces(self):
+        """(environments, solids, 3), between solids, if one of them is free, averaged over the last :meth:`step`.
+        They are not included in :attr:`forces`."""
+        return self._contact_data("ContactAverageForce")
+
+    @property
+    def contact_torques(self):
+        """(environments, solids, 3), about the centers, which move with the solids."""
+        return self._contact_data("ContactAverageTorque")
+
+    @property
+    def masses(self):
+        """(environments, solids), zero for solids which are not free."""
+        return self._environment_data("Mass")
+
+    @property
+    def inertias(self):
+        """(environments, solids, 3, 3), about the mass center with the initial orientation"""
+        return self._environment_data("Inertia")
+
+    def set_mass(self, solid, mass, envs=None):
+        """Change the mass of a free solid and its inertia by the same factor."""
+        index = self._index_of_solid(solid)
+        masses = self.masses.numpy()
+        if not masses[0, index] > 0.0:
+            raise Error(f"solid '{solid}' is not free")
+        before = masses[:, index].copy()
+        envs = slice(None) if envs is None else [self._check_index(env) for env in np.atleast_1d(envs).tolist()]
+        masses[envs, index] = mass
+        if not (masses[:, index] > 0.0).all():
+            raise Error("masses have to be positive")
+        inertias = self.inertias.numpy()
+        inertias[:, index] *= (masses[:, index] / before)[:, None, None]
+        self.masses.assign(masses)
+        self.inertias.assign(inertias)
+
     def set_gravity(self, gravity, envs=None):
         """One vector or one for each of the environments, which are all by default."""
         self._set(self.gravity, (), gravity, envs)
 
     def set_velocity(self, solid, velocity=(0.0, 0.0, 0.0), angular_velocity=(0.0, 0.0, 0.0), envs=None):
-        """The velocities are kept until they are set again or the environment is reset."""
-        if solid not in self._moving:
-            raise Error(f"there is no solid '{solid}'")
+        """The velocities are kept until they are set again or the environment is reset.
+        For a free solid, they are only the initial ones."""
+        index = self._index_of_solid(solid)
         if not self._moving[solid]:
             raise Error(f"solid '{solid}' has been added without moving=True")
-        entry = (self._solid_index[solid],)
+        entry = (index,)
         self._set(self.velocities, entry, velocity, envs)
         self._set(self.angular_velocities, entry, angular_velocity, envs)
 
@@ -246,6 +298,16 @@ class Simulation:
         if not self._has_forces:
             raise Error("the forces are only computed for a scene with forces=True")
         return self._environment_data(name)
+
+    def _contact_data(self, name):
+        if not self._has_free_solids:
+            raise Error("there are only contact forces for a scene with a free solid")
+        return self._environment_data(name)
+
+    def _index_of_solid(self, solid):
+        if solid not in self._solid_index:
+            raise Error(f"there is no solid '{solid}'")
+        return self._solid_index[solid]
 
     def _check_index(self, env):
         if not (isinstance(env, int) and 0 <= env < self.num_envs):

@@ -245,8 +245,9 @@ PYBIND11_MODULE(_sphinxsys, m)
         .def_readwrite("viscosity", &SceneDescription::viscosity)
         .def_readwrite("gravity", &SceneDescription::gravity)
         .def_readwrite("has_forces", &SceneDescription::has_forces)
-        .def("add_solid", [](SceneDescription &self, const std::string &name, const ShapePtr &shape, bool is_moving, const Vecd &center)
-             { self.solids.push_back({name, shape, is_moving, center}); });
+        .def_readwrite("friction", &SceneDescription::friction)
+        .def("add_solid", [](SceneDescription &self, const std::string &name, const ShapePtr &shape, bool is_moving, const Vecd &center, Real density)
+             { self.solids.push_back({name, shape, is_moving, center, density}); });
 
     py::class_<Array>(m, "Array")
         .def_property_readonly("shape", [](const Array &self)
