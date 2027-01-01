@@ -97,24 +97,30 @@ class SolidsShape : public Shape
     };
 };
 //=================================================================================================//
-/** The liquid fills its shape without the parts occupied by solids. */
+/** The liquid fills its shape without the parts occupied by solids and by the nozzles of inlets. Can be empty. */
 class LiquidShape : public Shape
 {
     SharedPtr<Shape> shape_;
     SolidsShape &solids_;
+    const EnvironmentInlets &inlets_;
+    BoundingBoxd scene_bounds_;
 
   public:
-    LiquidShape(SharedPtr<Shape> shape, SolidsShape &solids) : Shape("Fluid"), shape_(shape), solids_(solids) {};
+    LiquidShape(SharedPtr<Shape> shape, SolidsShape &solids, const EnvironmentInlets &inlets, const BoundingBoxd &scene_bounds)
+        : Shape("Fluid"), shape_(shape), solids_(solids), inlets_(inlets), scene_bounds_(scene_bounds) {};
     virtual ~LiquidShape() {};
 
     virtual bool checkContain(const Vecd &probe_point, bool BOUNDARY_INCLUDED = true) override
     {
-        return shape_->checkContain(probe_point) && !solids_.checkContain(probe_point);
+        return shape_ && shape_->checkContain(probe_point) && !solids_.checkContain(probe_point) && !inlets_.isInNozzle(probe_point);
     };
-    virtual Vecd findClosestPoint(const Vecd &probe_point) override { return shape_->findClosestPoint(probe_point); };
+    virtual Vecd findClosestPoint(const Vecd &probe_point) override
+    {
+        return shape_ ? shape_->findClosestPoint(probe_point) : probe_point;
+    };
 
   protected:
-    virtual BoundingBoxd findBounds() override { return shape_->getBounds(); };
+    virtual BoundingBoxd findBounds() override { return shape_ ? shape_->getBounds() : scene_bounds_; };
 };
 //=================================================================================================//
 const SceneDescription &checkScene(const SceneDescription &scene)
@@ -124,7 +130,7 @@ const SceneDescription &checkScene(const SceneDescription &scene)
         if (!condition)
             throw SPHError(__FILE__, __LINE__) << message;
     };
-    require(scene.fluid != nullptr, "the scene has no fluid");
+    require(scene.fluid != nullptr || !scene.inlets.empty(), "the scene has no fluid");
     require(!scene.solids.empty(), "the scene has no solid");
     require(scene.density > 0.0 && scene.max_speed > 0.0, "the density and the maximum speed have to be positive");
     require(scene.viscosity >= 0.0, "the viscosity must not be negative");
@@ -151,7 +157,33 @@ const SceneDescription &checkScene(const SceneDescription &scene)
         require(joint.axis.norm() > 0.0, "the axis of a joint must not be zero");
         require(joint.damping >= 0.0, "the damping of a joint must not be negative");
     }
+    std::set<std::string> inlet_names;
+    for (const InletDescription &inlet : scene.inlets)
+    {
+        require(inlet_names.insert(inlet.name).second, "there are two inlets with the name '" + inlet.name + "'");
+        require(inlet.direction.norm() > 0.0, "the direction of inlet '" + inlet.name + "' must not be zero");
+        Vecd direction = inlet.direction.normalized();
+        Vecd start = inlet.position - Real(EnvironmentInlets::guided_layers_) * scene.spacing * direction;
+        for (int d = 0; d != Dimensions; ++d)
+        {
+            Real extent = inlet.radius * math::sqrt(SMAX(Real(1) - direction[d] * direction[d], Real(0)));
+            require(SMIN(inlet.position[d], start[d]) - extent >= scene.bounds.lower_[d] &&
+                        SMAX(inlet.position[d], start[d]) + extent <= scene.bounds.upper_[d],
+                    "the nozzle of inlet '" + inlet.name + "', which begins 4 spacings before the opening, " +
+                        "is not inside of the bounds of the environment");
+        }
+    }
+    for (const BoundingBoxd &outlet : scene.outlets)
+        require((outlet.upper_ - outlet.lower_).minCoeff() > 0.0, "the size of an outlet has to be positive");
     return scene;
+}
+//=================================================================================================//
+StdVec<EnvironmentInlet> getInlets(const SceneDescription &scene)
+{
+    StdVec<EnvironmentInlet> inlets;
+    for (const InletDescription &inlet : scene.inlets)
+        inlets.push_back({inlet.position, inlet.direction, inlet.radius, inlet.volume, inlet.speed});
+    return inlets;
 }
 //=================================================================================================//
 template <typename DataType>
@@ -314,6 +346,7 @@ class FluidEnvironments::Implementation
     EnvironmentTiling tiling_;
     SPHSystem system_;
     SolidsShape solids_shape_;
+    EnvironmentInlets inlets_;
     LiquidShape liquid_shape_;
     FluidBody fluid_;
     SolidBody solids_;
@@ -365,6 +398,7 @@ class FluidEnvironments::Implementation
     UniquePtr<Forces> forces_;
     UniquePtr<EnvironmentContactCK<Policy>> contact_force_; /**< with free solids */
     UniquePtr<EnvironmentForceCK<Policy>> total_contact_force_;
+    UniquePtr<EnvironmentFlowCK<Policy>> flow_; /**< with inlets or outlets */
     UniquePtr<BodyStatesRecordingToVtpCK<Policy>> recording_;
 
     struct BodyData
@@ -389,7 +423,10 @@ class FluidEnvironments::Implementation
         body.template defineMatterMaterial<MaterialType>(std::forward<Args>(args)...);
         if (std::is_same_v<BodyType, FluidBody> && scene_.viscosity > 0.0)
             body.template addMaterialProperty<Viscosity>(scene_.viscosity);
-        body.template generateParticles<BaseParticles, Lattice>();
+        if (std::is_same_v<BodyType, FluidBody>)
+            body.template generateParticles<BaseParticles, Lattice, EnvironmentInlets>(tiling_, inlets_);
+        else
+            body.template generateParticles<BaseParticles, Lattice>();
         if (body.getBaseParticles().TotalRealParticles() == 0)
         {
             throw SPHError(__FILE__, __LINE__) << "there is no particle in '" << body.Name()
@@ -418,7 +455,8 @@ class FluidEnvironments::Implementation
         : scene_(checkScene(scene)), sound_speed_(Real(10) * scene.max_speed),
           tiling_(scene.bounds, scene.environments, scene.spacing, scene.gap),
           system_(tiling_.SystemBounds(), scene.spacing),
-          solids_shape_(scene.solids), liquid_shape_(scene.fluid, solids_shape_),
+          solids_shape_(scene.solids), inlets_(getInlets(scene), scene.spacing),
+          liquid_shape_(scene.fluid, solids_shape_, inlets_, scene.bounds),
           fluid_(system_, makeShared<EnvironmentShape>(tiling_, liquid_shape_)),
           solids_(system_, makeShared<EnvironmentShape>(tiling_, solids_shape_)),
           environments_(system_, tiling_),
@@ -462,6 +500,13 @@ class FluidEnvironments::Implementation
             is_any_moving_ = is_any_moving_ || solid.is_moving || solid.density > 0.0;
         setupBodyData(fluid_data_, fluid_);
         setupBodyData(solids_data_, solids_);
+        if (!scene_.inlets.empty() || !scene_.outlets.empty())
+        {
+            flow_ = makeUnique<EnvironmentFlowCK<Policy>>(
+                environments_, fluid_, inlets_, scene_.outlets, scene_.bounds, sound_speed_);
+            flow_->partition();
+            flow_->guideVelocity();
+        }
         reference_acoustic_dt_ = Real(0.6) * fluid_.getSPHAdaptation().MinimumSmoothingLength() / sound_speed_;
         gravity_.exec();
         solid_cells_.exec();
@@ -544,6 +589,9 @@ class FluidEnvironments::Implementation
         is_changed_ = false;
     };
 
+    /** All liquid has been removed. */
+    bool isEmpty() { return fluid_.getBaseParticles().TotalRealParticles() == 0; };
+
     void checkDivergence()
     {
         StdVec<UnsignedInt> diverged;
@@ -578,6 +626,8 @@ class FluidEnvironments::Implementation
         if (is_changed_)
             update();
         gravity_.exec();
+        if (flow_)
+            flow_->guideVelocity(); // the speed may have been changed
         if (forces_)
             forces_->total_->startAverage();
         if (total_contact_force_)
@@ -590,7 +640,7 @@ class FluidEnvironments::Implementation
             summation_.exec();
             regularization_.exec();
             setup_.exec();
-            double advection_dt = divide(remaining, advection_dt_.exec(), is_last);
+            double advection_dt = divide(remaining, isEmpty() ? reference_acoustic_dt_ : advection_dt_.exec(), is_last);
             remaining -= advection_dt;
             indicator_.exec();
             if (viscous_force_)
@@ -601,7 +651,7 @@ class FluidEnvironments::Implementation
             bool is_last_acoustic = false;
             for (double relaxation = advection_dt; !is_last_acoustic;)
             {
-                Real limit = acoustic_dt_.exec();
+                Real limit = isEmpty() ? reference_acoustic_dt_ : acoustic_dt_.exec();
                 if (!(limit > Real(0.05) * reference_acoustic_dt_))
                 {
                     checkDivergence();
@@ -611,6 +661,8 @@ class FluidEnvironments::Implementation
                 double dt = divide(relaxation, limit, is_last_acoustic);
                 relaxation -= dt;
                 first_half_.exec(Real(dt));
+                if (flow_)
+                    flow_->guideVelocity();
                 if (is_any_moving_)
                     motion_.exec(Real(dt));
                 second_half_.exec(Real(dt));
@@ -628,6 +680,8 @@ class FluidEnvironments::Implementation
                 ++acoustic_steps_;
             }
             update_position_.exec();
+            if (flow_ && flow_->exec(Real(advection_dt)))
+                gravity_.exec(); // for the new particles
             if (++advection_steps_ % 100 == 0)
                 sort_.exec();
             update();
@@ -716,7 +770,7 @@ class FluidEnvironments::Implementation
     template <typename DataType>
     DataDescription order(BodyData &data, DiscreteVariable<DataType> &variable)
     {
-        UnsignedInt total = data.particles_->TotalRealParticles();
+        UnsignedInt total = data.particles_per_environment_ * environments_.NumberOfEnvironments();
         DiscreteVariable<DataType> *ordered = registerVariable<DiscreteVariable, DataType>(
             data.ordered_, data.ordered_ptrs_, variable.Name(), total);
         DataType *source = variable.DelegatedData(Policy{});
@@ -735,8 +789,10 @@ class FluidEnvironments::Implementation
                 return getView(*ordered, {std::int64_t(environments_.NumberOfEnvironments()), std::int64_t(data.particles_per_environment_)});
             }
         }
+        const UnsignedInt active = std::is_same_v<DataType, UnsignedInt> ? total : data.particles_->TotalRealParticles();
+        const DataType zero = ZeroData<DataType>::value;
         generic_for(Policy{}, IndexRange(0, total), [=](size_t i)
-                    { target[place[original_id[i]]] = source[i]; });
+                    { target[place[original_id[i]]] = i < active ? source[i] : zero; });
         return getView(*ordered, {std::int64_t(environments_.NumberOfEnvironments()), std::int64_t(data.particles_per_environment_)});
     };
 
@@ -749,7 +805,8 @@ class FluidEnvironments::Implementation
             synchronize();
             return view;
         }
-        return findVariable(environments_.AllVariables(), solids_.Name() + name, [&](auto &variable)
+        const std::string prefix = name.rfind("Inlet", 0) == 0 ? "" : solids_.Name();
+        return findVariable(environments_.AllVariables(), prefix + name, [&](auto &variable)
                             { return getView(variable, {number, std::int64_t(variable.getWidth())}); });
     };
 
@@ -795,6 +852,8 @@ void FluidEnvironments::overwriteState(size_t state)
 void FluidEnvironments::restore(const StdVec<UnsignedInt> &environments, size_t state)
 {
     implementation_->getState(state).restore(environments);
+    if (implementation_->flow_)
+        implementation_->flow_->partition();
     implementation_->update();
     synchronize();
 }
@@ -873,6 +932,8 @@ UnsignedInt FluidEnvironments::particles(const std::string &body) const
 {
     return implementation_->getBodyData(body).particles_per_environment_;
 }
+//=================================================================================================//
+Real FluidEnvironments::inletArea(UnsignedInt inlet) const { return implementation_->inlets_.Area(inlet); }
 //=================================================================================================//
 const StdVec<SolidDescription> &FluidEnvironments::solids() const { return implementation_->scene_.solids; }
 //=================================================================================================//

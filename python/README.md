@@ -56,6 +56,13 @@ velocities[:, 0, 0] = 0.1
 - `simulation.fluid.names` lists the available data.
 - Solids are fixed, move with given velocities (`moving=True`) or are free (`density=...`), i.e. moved by the liquid,
   the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
+- `add_solid(..., moving=True, density=..., max_force=..., max_torque=...)` is a driven solid, e.g. a tool held by a robot:
+  it is accelerated to the velocities given by `set_velocity()`, but stopped by obstacles. `drive_forces` are those of the drive.
+- `add_joint("hinge", "lid", "box", position, axis)` connects two solids, or a solid with the frame of the environment.
+  Other types are "fixed", "slider" and "ball". `joint_forces` and `joint_torques` are available.
+- `add_inlet()` is a nozzle, whose speed is changed for each environment with `set_inlet()`, and `add_outlet()` a box
+  in which liquid is removed. The arrays keep their shape: `fluid.ordered("Active")` is 1 for the particles
+  taking part in the simulation, and the values of the other ones are zero, except for their positions.
 - With `Scene(..., forces=True)` or a free solid, `forces` and `torques` are those of the liquid on the solids,
   averaged over the last `step()`. `contact_forces` are those between solids, if one of them is free.
 - `save_state()` and `reset(envs, state)` keep and restore states in the memory of the GPU.
@@ -63,6 +70,7 @@ velocities[:, 0, 0] = 0.1
 
 [examples/pouring.py](examples/pouring.py) pours water from a cup into a bowl.
 [examples/stirring.py](examples/stirring.py) stirs water with floating and sunken balls and reads the torque on the rod.
+[examples/filling.py](examples/filling.py) fills cups from a faucet, which is closed when the target is reached.
 
 ## Limits
 
@@ -70,10 +78,12 @@ velocities[:, 0, 0] = 0.1
 - Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
   Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
 - The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop
-  at other ones. A solid lying on the ground is not lifted by the buoyancy until the liquid gets below it.
-- There are no joints between solids. Free solids start at rest and are homogeneous, other values can be assigned to
+  at other ones, but driven ones do. A solid lying on the ground is not lifted by the buoyancy until the liquid gets below it.
+- Joints have no limits and no motors, other than that a driven solid can be connected. Free solids start at rest and are homogeneous, other values can be assigned to
   `velocities`, `masses` and `inertias`.
-- All environments have the same geometry, number of particles and time step. A violent flow in one of them
+- The liquid in a nozzle moves with the given speed against any pressure. Its volume is finite, and removed liquid
+  is only available again after a reset.
+- All environments have the same geometry and time step. A violent flow in one of them
   reduces the time step of all.
 - The time step is proportional to the spacing and inversely proportional to `max_speed`.
 - `lower` and `upper` have to enclose everything that moves, otherwise neighboring environments influence each other.

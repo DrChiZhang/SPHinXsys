@@ -503,5 +503,144 @@ class SharedMemory(unittest.TestCase):
         self.assertTrue(torch.equal(position, expected))
 
 
+def faucet(num_envs, liquid=True, volume=0.1, outlet=True):
+    """A tank with an opening in the ground, above an outlet, and a nozzle above it."""
+    size = np.array([0.8, 0.8, 0.8])
+    scene = sph.Scene((-WALL, -WALL, -0.5), size + (WALL, WALL, 0.4), DP, num_envs, gravity=(0, 0, -1))
+    shape = sph.box((0, 0, 0), (0.8, 0.8, 0.2)) if liquid else None
+    scene.set_fluid(shape, density=1.0, max_speed=2.0)
+    walls = tank(size) - sph.box((0, 0, 0.7), (0.8, 0.8, 1.1))  # open at the top
+    if outlet:
+        walls = walls - sph.box((0.5, 0.2, -WALL - DP), (0.7, 0.6, DP))
+        scene.add_outlet((0, 0, -0.5), (0.8, 0.8, -0.3))
+    scene.add_solid("tank", walls)
+    scene.add_inlet("nozzle", (0.3, 0.4, 0.8), (0, 0, -1), 0.12, volume, speed=0.5)
+    return scene.build()
+
+
+class Flow(unittest.TestCase):
+    def test_volume(self):
+        simulation = faucet(3, liquid=False, volume=0.06, outlet=False)
+        area = simulation.inlet_area("nozzle")
+        self.assertAlmostEqual(area / (np.pi * 0.12 ** 2), 1.0, delta=0.15)
+        layer = round(area / DP ** 2)
+        nozzle = 4 * layer
+        np.testing.assert_array_equal(simulation.fluid.active_per_env(), nozzle)
+        speeds = np.array([0.0, 0.4, 0.8])
+        simulation.set_inlet("nozzle", speeds)
+        simulation.step(1.01)
+        entered = np.floor(speeds * 1.01 / DP + 0.5) * layer
+        np.testing.assert_array_equal(simulation.fluid.active_per_env(), nozzle + entered)
+        position = simulation.fluid.ordered("Position").numpy()
+        active = simulation.fluid.ordered("Active").numpy() == 1
+        self.assertEqual(simulation.fluid["Position"].shape[0], active.sum())
+        self.assertGreater(position[0][active[0]][:, 2].min(), 0.8)  # closed
+        falling = position[1][active[1]][:, 2]
+        self.assertGreater(falling.min(), -DP)
+        self.assertLess(falling.min(), 0.25)
+        self.assertTrue((simulation.fluid.ordered("Mass").numpy() > 0).astype(int).sum() == active.sum())
+        # the volume is finite and stays in the tank
+        for _ in range(8):
+            simulation.step(0.5)
+        total = simulation.fluid.particles_per_env
+        self.assertAlmostEqual(total * DP ** 3, 0.06, delta=0.5 * area * DP)
+        np.testing.assert_array_equal(simulation.fluid.active_per_env()[1:], total)
+        height = 2 * simulation.average_positions()[2, 2]
+        self.assertAlmostEqual(height, 0.06 / 0.64, delta=0.7 * DP)
+
+    def test_speed_of_the_jet(self):
+        simulation = faucet(1, liquid=False, volume=0.06, outlet=False)
+        simulation.step(0.8)
+        position = simulation.fluid.ordered("Position").numpy()[0]
+        velocity = simulation.fluid.ordered("Velocity").numpy()[0]
+        active = simulation.fluid.ordered("Active").numpy()[0] == 1
+        distance = 0.8 - position[active, 2]
+        speed = -velocity[active, 2]
+        np.testing.assert_allclose(speed[distance < 0], 0.5, atol=1e-6)
+        free = (distance > DP) & (distance < 0.45)
+        self.assertGreater(free.sum(), 50)
+        # slightly slower than free fall, because the jet contracts at the opening and the pressure in it is below zero there
+        self.assertTrue((speed[free] < np.sqrt(0.5 ** 2 + 2 * distance[free]) + 0.01).all())
+        self.assertTrue((speed[free] > np.sqrt(0.5 ** 2 + 2 * (distance[free] - 0.6 * 0.12))).all())
+
+    def test_same_as_single_simulation_and_reset(self):
+        single, many = faucet(1), faucet(4)
+        speeds = np.array([0.5, 0.0, 0.5, 1.0])
+        many.set_inlet("nozzle", speeds)
+        many.step(0.4)
+        many.reset([2])
+        many.set_inlet("nozzle", speeds)
+        for _ in range(4):
+            single.step(0.25)
+            many.step(0.25)
+        counts = many.fluid.active_per_env()
+        self.assertEqual(len(set(counts)), 4)
+        self.assertEqual(counts[2], single.fluid.active_per_env()[0])
+        position = many.fluid.ordered("Position").numpy()
+        # the time steps are not the same, because they depend on all environments
+        np.testing.assert_allclose(many.average_positions()[2], single.average_positions()[0], atol=0.01)
+        active = many.fluid.ordered("Active").numpy() == 1
+        np.testing.assert_allclose(many.average_positions()[3], position[3][active[3]].mean(axis=0), atol=1e-5)
+        many.reset()
+        np.testing.assert_array_equal(many.fluid.active_per_env(), faucet(1).fluid.active_per_env()[0])
+
+    def test_same_environments(self):
+        single, many = faucet(1), faucet(3)
+        normals = many.solids.ordered("NormalDirection").numpy()
+        np.testing.assert_array_equal(normals[1:], normals[:-1])
+        many.step(0.3)
+        many.reset()
+        for _ in range(4):
+            single.step(0.25)
+            many.step(0.25)
+        np.testing.assert_array_equal(many.fluid.active_per_env(), single.fluid.active_per_env()[0])
+        position = many.fluid.ordered("Position").numpy()
+        np.testing.assert_allclose(position, np.broadcast_to(single.fluid.ordered("Position").numpy(), position.shape),
+                                   atol=10 * TOLERANCE)
+
+    def test_outlet(self):
+        simulation = faucet(2)
+        simulation.set_inlet("nozzle", 0.0)
+        before = simulation.fluid.active_per_env()
+        for _ in range(8):
+            simulation.step(0.5)
+        after = simulation.fluid.active_per_env()
+        self.assertTrue((after < 0.5 * before).all())
+        position = simulation.fluid.ordered("Position").numpy()
+        active = simulation.fluid.ordered("Active").numpy() == 1
+        self.assertGreater(position[active][:, 2].min(), -0.3)
+        removed = position[~active & (position[..., 2] < 0.7)]
+        self.assertEqual(len(removed), (before - after).sum())
+        self.assertLess(removed[:, 2].max(), -0.29)
+
+    def test_everything_is_removed(self):
+        scene = sph.Scene((-0.2, -0.2, -0.2), (0.6, 0.6, 1.0), DP, 2, gravity=(0, 0, -1))
+        scene.set_fluid(sph.box((0, 0, 0.6), (0.4, 0.4, 0.8)), density=1.0, max_speed=2.0)
+        scene.add_solid("plate", sph.box((-0.2, -0.2, -0.2), (0.6, 0.6, -0.1)))
+        scene.add_outlet((-0.2, -0.2, -0.1), (0.6, 0.6, 0.1))
+        simulation = scene.build()
+        for _ in range(6):
+            simulation.step(0.3)
+        np.testing.assert_array_equal(simulation.fluid.active_per_env(), 0)
+        self.assertEqual(simulation.fluid["Position"].numpy().shape, (0, 3))
+        simulation.reset([1])
+        simulation.step(0.1)
+        np.testing.assert_array_equal(simulation.fluid.active_per_env(), [0, 256])
+
+    def test_errors(self):
+        scene = sph.Scene((-WALL, -WALL, -WALL), (1, 1, 1), DP)
+        scene.add_solid("tank", tank((0.8, 0.8, 0.8)))
+        scene.add_inlet("a", (0.4, 0.4, 0.9), (0, 0, -1), 0.1, 0.01)
+        with self.assertRaisesRegex(sph.Error, "nozzle of inlet 'a'"):
+            scene.build()
+        scene = sph.Scene((-WALL, -WALL, -WALL), (1, 1, 1), DP)
+        scene.add_solid("tank", tank((0.8, 0.8, 0.8)))
+        scene.add_inlet("a", (0.4, 0.4, 0.7), (0, 0, -1), 0.1, 0.001)
+        with self.assertRaisesRegex(sph.Error, "volume of an inlet"):
+            scene.build()
+        with self.assertRaisesRegex(sph.Error, "no inlet"):
+            dambreak(1).inlet_speeds
+
+
 if __name__ == "__main__":
     unittest.main()

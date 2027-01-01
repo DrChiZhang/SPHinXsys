@@ -57,6 +57,13 @@ struct JointDescription
     Real damping = 0.0;
 };
 
+struct InletDescription
+{
+    std::string name;
+    Vecd position = Vecd::Zero(), direction = Vecd::UnitX();
+    Real radius = 0.0, volume = 0.0, speed = 0.0;
+};
+
 /** Everything is given in the frame of one environment. */
 struct SceneDescription
 {
@@ -64,13 +71,15 @@ struct SceneDescription
     Real spacing = 0.0;
     UnsignedInt environments = 1;
     Real gap = 0.0;
-    SharedPtr<Shape> fluid;
+    SharedPtr<Shape> fluid; /**< not required with an inlet */
     Real density = 1000.0;
     Real max_speed = 1.0; /**< expected maximum, the speed of sound is 10 times of it */
     Real viscosity = 0.0; /**< dynamic viscosity */
     Vecd gravity = Vecd(0.0, 0.0, -9.81);
     StdVec<SolidDescription> solids;
     StdVec<JointDescription> joints;
+    StdVec<InletDescription> inlets;
+    StdVec<BoundingBoxd> outlets;
     bool has_forces = false; /**< compute the forces of the liquid on the solids */
     Real friction = 0.3;     /**< coefficient for contacts of free solids */
 };
@@ -127,6 +136,7 @@ class FluidEnvironments
     DataDescription particleData(const std::string &body, const std::string &name);
     StdVec<std::string> particleDataNames(const std::string &body);
     /** A copy for each environment with a fixed order of the particles, positions are in the frame of the environment.
+     *  With inlets or outlets, it includes those which are not active, whose values are zero except for the position.
      *  It is overwritten by the next call with the same body and name. */
     DataDescription orderedParticleData(const std::string &body, const std::string &name);
     /** "Gravity", "Origin", and for the solids "Velocity", "AngularVelocity", "Translation" and "Rotation",
@@ -134,7 +144,7 @@ class FluidEnvironments
      *  with free solids also "ContactAverageForce" and "ContactAverageTorque",
      *  for the drives "DriveAverageForce" and "DriveAverageTorque", and "TargetVelocity" and "TargetAngularVelocity",
      *  and with one value for each joint "JointAverageForce" and "JointAverageTorque".
-     *  "Mass" and "Inertia" can also be changed, they are zero for solids which are not free. */
+     *  "InletSpeed" has one value for each inlet. "Mass" and "Inertia" can also be changed, they are zero for solids which are not free. */
     DataDescription environmentData(const std::string &name);
 
     /** One value for each environment. */
@@ -149,7 +159,9 @@ class FluidEnvironments
     size_t advectionSteps() const;
     size_t acousticSteps() const;
     UnsignedInt environments() const;
-    UnsignedInt particles(const std::string &body) const; /**< for each environment */
+    UnsignedInt particles(const std::string &body) const; /**< for each environment, including those not active */
+    /** The cross section for computing the flow rate from the speed. */
+    Real inletArea(UnsignedInt inlet) const;
     const StdVec<SolidDescription> &solids() const;
     void writeVtp(const std::string &folder);
 };

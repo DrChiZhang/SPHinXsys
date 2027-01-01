@@ -251,7 +251,12 @@ PYBIND11_MODULE(_sphinxsys, m)
              { self.solids.push_back({name, shape, is_moving, center, density, max_force, max_torque}); })
         .def("add_joint", [](SceneDescription &self, const std::string &type, const std::string &child, const std::string &parent,
                              const Vecd &position, const Vecd &axis, Real damping)
-             { self.joints.push_back({type, child, parent, position, axis, damping}); });
+             { self.joints.push_back({type, child, parent, position, axis, damping}); })
+        .def("add_inlet", [](SceneDescription &self, const std::string &name, const Vecd &position, const Vecd &direction,
+                             Real radius, Real volume, Real speed)
+             { self.inlets.push_back({name, position, direction, radius, volume, speed}); })
+        .def("add_outlet", [](SceneDescription &self, const Vecd &lower, const Vecd &upper)
+             { self.outlets.push_back(BoundingBoxd(lower, upper)); });
 
     py::class_<Array>(m, "Array")
         .def_property_readonly("shape", [](const Array &self)
@@ -293,5 +298,6 @@ PYBIND11_MODULE(_sphinxsys, m)
         .def_property_readonly("acoustic_steps", &Simulation::acousticSteps)
         .def_property_readonly("num_envs", &Simulation::environments)
         .def("particles", &Simulation::particles)
+        .def("inlet_area", &Simulation::inletArea)
         .def("write_vtp", &Simulation::writeVtp, Release());
 }

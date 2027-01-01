@@ -45,6 +45,7 @@ namespace SPH
  * @details To be saved when all numerical methods are defined, as these may register variables.
  * The data is kept in the memory of the device. Several objects can be used for several states.
  * The particles are identified by their original IDs, because they are sorted during the simulation.
+ * With EnvironmentFlowCK, the particles which are not active are included, and it has to be partitioned after restoring.
  * After restoring, the cell linked lists and the body relations have to be updated, as before the first step.
  * Shared by all environments and not changed are the physical time and other single variables of bodies and system.
  */
@@ -147,6 +148,13 @@ class EnvironmentState
         };
     };
 
+    /** All particles, if only some of them are active. */
+    static UnsignedInt getNumberOfParticles(BaseParticles &particles)
+    {
+        bool is_any_inactive = findVariableByName<UnsignedInt>(particles.EvolvingVariables(), "Active") != nullptr;
+        return is_any_inactive ? particles.ParticlesBound() : particles.TotalRealParticles();
+    };
+
     Environments &environments_;
     DiscreteVariable<UnsignedInt> dv_is_selected_;
     bool is_saved_ = false;
@@ -173,7 +181,7 @@ class EnvironmentState
         for (SPHBody *body : environments_.Bodies())
         {
             BaseParticles &particles = body->getBaseParticles();
-            UnsignedInt number_of_particles = particles.TotalRealParticles();
+            UnsignedInt number_of_particles = getNumberOfParticles(particles);
             UnsignedInt particles_bound = particles.ParticlesBound();
             body_states_.push_back(
                 BodyState{&particles, number_of_particles,
@@ -218,7 +226,7 @@ class EnvironmentState
         }
         for (BodyState &state : body_states_)
         {
-            if (state.particles_->TotalRealParticles() != state.number_of_particles_)
+            if (getNumberOfParticles(*state.particles_) != state.number_of_particles_)
             {
                 throw SPHError(__FILE__, __LINE__) << "the number of particles of body '" << state.particles_->getBodyName()
                                                    << "' has been changed after the state was saved";

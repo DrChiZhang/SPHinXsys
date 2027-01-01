@@ -49,11 +49,12 @@ class Scene:
         self._solids = {}
         self._driven = set()
         self._joints = []
+        self._inlets = []
 
-    def set_fluid(self, shape, density=1000.0, max_speed=1.0, viscosity=0.0):
+    def set_fluid(self, shape=None, density=1000.0, max_speed=1.0, viscosity=0.0):
         """``max_speed`` is the expected one. The artificial speed of sound is 10 times of it,
         so that a larger value reduces the time steps. ``viscosity`` is the dynamic one.
-        The parts of the shape which are occupied by solids are not filled."""
+        The parts of the shape which are occupied by solids are not filled. Without a shape, there is only liquid from inlets."""
         self._description.fluid = shape
         self._description.density = density
         self._description.max_speed = max_speed
@@ -102,6 +103,21 @@ class Scene:
         self._joints.append(type)
         return len(self._joints) - 1
 
+    def add_inlet(self, name, position, direction, radius, volume, speed=0.0):
+        """A nozzle from which the liquid flows into the environment. ``position`` is the center of the round opening.
+
+        ``volume`` is available in each environment, including the liquid in the nozzle, which is the part of
+        4 spacings before the opening, filled from the beginning. The liquid in it always moves with ``speed`` in
+        ``direction``, also against solids, so that none should be there. The speed can be changed for
+        each environment with :meth:`Simulation.set_inlet`. The flow rate is the speed times :meth:`Simulation.inlet_area`.
+        With an inlet, other liquid (:meth:`set_fluid`) is optional, but its parameters are also used for the inlets."""
+        self._description.add_inlet(name, position, direction, radius, volume, speed)
+        self._inlets.append(name)
+
+    def add_outlet(self, lower, upper):
+        """Liquid in the box is removed. With an inlet or an outlet, this is also done outside of the environment."""
+        self._description.add_outlet(lower, upper)
+
     def build(self):
         return Simulation(self)
 
@@ -120,17 +136,27 @@ class _Body:
 
     @property
     def particles_per_env(self):
+        """Constant, including the particles which are not active, see :meth:`active_per_env`."""
         return self._simulation.particles(self._name)
+
+    def active_per_env(self):
+        """The number of particles which take part in the simulation. It only changes with inlets and outlets."""
+        if "Active" not in self.names:
+            return np.full(self._simulation.num_envs, self.particles_per_env)
+        return self.ordered("Active").numpy().sum(axis=1)
 
     def __getitem__(self, name):
         """The data used by the simulation, without copying them. The particles of all environments are mixed and
         sorted again during the simulation, see ``"EnvironmentID"``. The positions are in the frame of the system,
-        i.e. that of the environment plus ``Simulation.origins``."""
+        i.e. that of the environment plus ``Simulation.origins``. With inlets or outlets, the number of particles changes
+        with each step or reset, so that the data has to be requested again."""
         _wait_for_torch()
         return self._simulation.particle_data(self._name, name)
 
     def ordered(self, name):
         """A copy with the shape (environments, particles, ...), always with the same order of the particles.
+        With inlets or outlets, it includes those which are not active, i.e. have not yet entered or have been removed.
+        Their values are zero, other than the positions, and ``ordered("Active")`` is 1 for the other ones.
         The positions are in the frame of the environment. The memory is used again by the next call
         with the same name, so that the values have to be copied if they are needed afterwards."""
         _wait_for_torch()
@@ -151,6 +177,7 @@ class Simulation:
         self._driven = set(scene._driven)
         self._number_of_joints = len(scene._joints)
         self._has_free_solids = scene._has_free_solids
+        self._inlet_index = {name: index for index, name in enumerate(scene._inlets)}
         self._simulation = _sphinxsys.Simulation(scene._description)
         self.fluid = _Body(self._simulation, "fluid")
         self.solids = _Body(self._simulation, "solids")
@@ -292,6 +319,13 @@ class Simulation:
         return self._joint_data("JointAverageTorque")
 
     @property
+    def inlet_speeds(self):
+        """(environments, inlets), negative values are the same as zero"""
+        if not self._inlet_index:
+            raise Error("there is no inlet")
+        return self._environment_data("InletSpeed")
+
+    @property
     def masses(self):
         """(environments, solids), zero for solids which are not free."""
         return self._environment_data("Mass")
@@ -335,6 +369,15 @@ class Simulation:
             self._set(self.velocities, entry, velocity, envs)
             self._set(self.angular_velocities, entry, angular_velocity, envs)
 
+    def set_inlet(self, name, speed, envs=None):
+        """The speed of the liquid in the nozzle, one value or one for each of the environments.
+        It should not be larger than ``max_speed`` of the liquid."""
+        self._set(self.inlet_speeds, (self._index_of_inlet(name),), speed, envs)
+
+    def inlet_area(self, name):
+        """The cross section filled by particles, which is different from that of the circle."""
+        return self._simulation.inlet_area(self._index_of_inlet(name))
+
     # ------ observation, one value for each environment ------
     def energies(self):
         """Kinetic energy and potential energy, which is zero at the origin of the environment."""
@@ -346,7 +389,7 @@ class Simulation:
         return np.array(self._simulation.maximum_speeds())
 
     def average_positions(self):
-        """Of the liquid, in the frame of the environment."""
+        """Of the liquid, in the frame of the environment. Not a number if there is none."""
         _wait_for_torch()
         return np.array(self._simulation.average_positions())
 
@@ -378,6 +421,11 @@ class Simulation:
         if solid not in self._solid_index:
             raise Error(f"there is no solid '{solid}'")
         return self._solid_index[solid]
+
+    def _index_of_inlet(self, name):
+        if name not in self._inlet_index:
+            raise Error(f"there is no inlet '{name}'")
+        return self._inlet_index[name]
 
     def _check_index(self, env):
         if not (isinstance(env, int) and 0 <= env < self.num_envs):
