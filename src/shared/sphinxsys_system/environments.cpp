@@ -11,7 +11,7 @@ namespace SPH
 EnvironmentTiling::EnvironmentTiling(const BoundingBoxd &environment_bounds, UnsignedInt number_of_environments,
                                      Real spacing, Real gap)
     : number_of_environments_(number_of_environments), environment_bounds_(environment_bounds),
-      pitch_(Vecd::Zero()), first_offset_(Vecd::Zero()), tiles_(Arrayi::Ones())
+      spacing_(spacing), pitch_(Vecd::Zero()), first_offset_(Vecd::Zero()), tiles_(Arrayi::Ones())
 {
     if (number_of_environments == 0 || spacing <= 0.0 || gap < 0.0 ||
         environment_bounds_.BoundSize().minCoeff() <= 0.0)
@@ -73,6 +73,15 @@ Vecd EnvironmentTiling::Offset(UnsignedInt environment) const
     return offset;
 }
 //=================================================================================================//
+Vecd EnvironmentTiling::LocalPosition(const Vecd &position, UnsignedInt environment) const
+{
+    const Real unit = Real(1.0e-3) * spacing_;
+    Vecd result = position - Offset(environment) - environment_bounds_.lower_;
+    for (int d = 0; d != Dimensions; ++d)
+        result[d] = std::round(result[d] / unit) * unit;
+    return result + environment_bounds_.lower_;
+}
+//=================================================================================================//
 BoundingBoxd EnvironmentTiling::SystemBounds() const
 {
     Vecd lower = environment_bounds_.lower_ + first_offset_;
@@ -121,7 +130,7 @@ bool EnvironmentShape::checkContain(const Vecd &probe_point, bool BOUNDARY_INCLU
 {
     UnsignedInt environment = tiling_.EnvironmentFromPosition(probe_point);
     return environment != tiling_.NumberOfEnvironments() &&
-           shape_->checkContain(probe_point - tiling_.Offset(environment), BOUNDARY_INCLUDED);
+           shape_->checkContain(tiling_.LocalPosition(probe_point, environment), BOUNDARY_INCLUDED);
 }
 //=================================================================================================//
 Vecd EnvironmentShape::findClosestPoint(const Vecd &probe_point)

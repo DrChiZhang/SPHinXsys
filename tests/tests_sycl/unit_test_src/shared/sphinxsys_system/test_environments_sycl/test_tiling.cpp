@@ -48,6 +48,23 @@ TEST(environment_tiling, shape)
     EXPECT_LT((shape.getBounds().lower_ - tiling.SystemBounds().lower_).norm(), 1.0e-5);
 }
 
+TEST(environment_tiling, surface_at_lattice_points)
+{
+    const Real spacing = 0.004;
+    EnvironmentTiling tiling(BoundingBoxd(-0.076 * Vecd::Ones(), 0.076 * Vecd::Ones()), 64, spacing);
+    GeometricShapeBall ball(Vecd::Zero(), spacing * std::sqrt(Real(110.75)), "Ball"); // 10.5^2 + 0.5^2 + 0.5^2
+    EnvironmentShape shape(tiling, ball);
+    StdVec<int> numbers(64, 0);
+    for (UnsignedInt k = 0; k != 64; ++k)
+        for (int n = 0; n != 38 * 38 * 38; ++n)
+        {
+            Arrayi index(n % 38, n / 38 % 38, n / 38 / 38);
+            Vecd position = tiling.Offset(k) - 0.076 * Vecd::Ones() + spacing * (index.cast<Real>().matrix() + 0.5 * Vecd::Ones());
+            numbers[k] += shape.checkContain(position);
+        }
+    EXPECT_EQ(StdVec<int>(64, numbers[0]), numbers);
+}
+
 TEST(environments, same_as_single_simulation)
 {
     Tanks single(1), many(7);

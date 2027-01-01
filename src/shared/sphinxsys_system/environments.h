@@ -65,6 +65,9 @@ class EnvironmentTiling
     Arrayi Tiles() const { return tiles_; };
     /** From the frame of the environment to that of the system. */
     Vecd Offset(UnsignedInt environment) const;
+    /** In the frame of the environment, rounded to 1/1000 of the spacing relative to the bounds. Positions on the lattice
+     *  are the same for all environments, so that shapes contain the same particles also if a surface is just there. */
+    Vecd LocalPosition(const Vecd &position, UnsignedInt environment) const;
     /** Bounds for creating the system. */
     BoundingBoxd SystemBounds() const;
     /** The environment in which a position is located. NumberOfEnvironments() if there is none. */
@@ -75,6 +78,7 @@ class EnvironmentTiling
   protected:
     UnsignedInt number_of_environments_;
     BoundingBoxd environment_bounds_;
+    Real spacing_;
     Vecd pitch_, first_offset_;
     Arrayi tiles_;
 };
