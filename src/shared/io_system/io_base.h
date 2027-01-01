@@ -76,6 +76,11 @@ class BaseIO
         return s_time.str();
     }
 
+    /** Create an empty file, and its folder, for data to be appended afterwards. */
+    std::ofstream createFile(const std::string &filefullpath);
+    /** If the data of a restarted simulation is appended to the file of the original one. */
+    bool isFileContinued(const std::string &filefullpath);
+
     void checkBodyIncluded(const SPHBodyVector &bodies, SPHBody *sph_body);
 };
 
@@ -107,6 +112,8 @@ class BodyStatesRecording : public BaseIO
     SPHBodyVector bodies_;
     StdVec<BaseDynamics<void> *> derived_variables_;
     bool state_recording_;
+    bool domain_shape_written_ = false;
+    void writeSystemDomainShape();
     virtual void writeWithFileName(const std::string &sequence) = 0;
 };
 

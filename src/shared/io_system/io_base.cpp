@@ -10,7 +10,7 @@ namespace SPH
 {
 //=============================================================================================//
 BaseIO::BaseIO(SPHSystem &sph_system)
-    : sph_system_(sph_system), io_environment_(IO::getEnvironment()),
+    : sph_system_(sph_system), io_environment_(sph_system.getIOEnvironment()),
       sv_physical_time_(&sph_system.svPhysicalTime()) {}
 //=============================================================================================//
 std::string BaseIO::convertPhysicalTimeToString(Real convertPhysicalTimeToStream)
@@ -19,6 +19,17 @@ std::string BaseIO::convertPhysicalTimeToString(Real convertPhysicalTimeToStream
     return padValueWithZeros(i_time);
 }
 //=============================================================================================/
+std::ofstream BaseIO::createFile(const std::string &filefullpath)
+{
+    IOEnvironment::createFolderOfFile(filefullpath);
+    return std::ofstream(filefullpath, std::ios::trunc);
+}
+//=============================================================================================//
+bool BaseIO::isFileContinued(const std::string &filefullpath)
+{
+    return sph_system_.RestartStep() != 0 && fs::exists(filefullpath);
+}
+//=============================================================================================//
 void BaseIO::checkBodyIncluded(const SPHBodyVector &bodies, SPHBody *sph_body)
 {
     auto result = std::find_if(
@@ -49,6 +60,7 @@ BodyStatesRecording::~BodyStatesRecording() = default;
 //=============================================================================================//
 void BodyStatesRecording::writeToFile()
 {
+    writeSystemDomainShape();
     for (auto &derived_variable : derived_variables_)
     {
         derived_variable->exec();
@@ -56,8 +68,18 @@ void BodyStatesRecording::writeToFile()
     writeWithFileName(convertPhysicalTimeToString(sv_physical_time_->getValue()));
 }
 //=============================================================================================//
+void BodyStatesRecording::writeSystemDomainShape()
+{
+    if (state_recording_ && !domain_shape_written_)
+    {
+        sph_system_.writeSystemDomainShapeToVtp();
+        domain_shape_written_ = true;
+    }
+}
+//=============================================================================================//
 void BodyStatesRecording::writeToFile(size_t iteration_step)
 {
+    writeSystemDomainShape();
     for (auto &derived_variable : derived_variables_)
     {
         derived_variable->exec();
@@ -68,13 +90,7 @@ void BodyStatesRecording::writeToFile(size_t iteration_step)
 RestartIO::RestartIO(SPHSystem &sph_system, bool summary_enabled)
     : BaseIO(sph_system), summary_enabled_(summary_enabled),
       real_bodies_(sph_system.getRealBodies()),
-      overall_file_path_(io_environment_.RestartFolder() + "/Restart_")
-{
-    if (sph_system_.RestartStep() == 0)
-    {
-        io_environment_.resetForRestart();
-    }
-}
+      overall_file_path_(io_environment_.RestartFolder() + "/Restart_") {}
 //=============================================================================================//
 void RestartIO::writeToFile(size_t iteration_step)
 {
@@ -110,6 +126,7 @@ void RestartIO::writeToFile(size_t iteration_step)
     }
 
     // Write the consolidated XML file
+    IOEnvironment::createFolderOfFile(overall_filefullpath);
     restart_xml.writeToXmlFile(overall_filefullpath);
 
     if (summary_enabled_)
@@ -229,6 +246,7 @@ void ReloadParticleIO::writeToFile(size_t iteration_step)
         base_particles.writeParticlesToXml(reload_xml, body_element);
     }
 
+    IOEnvironment::createFolderOfFile(overall_file_path_);
     reload_xml.writeToXmlFile(overall_file_path_);
 }
 //=============================================================================================//

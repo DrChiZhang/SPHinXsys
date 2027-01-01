@@ -12,10 +12,6 @@ SimbodyStateEngine::
 {
     mbsystem_ = system;
     restart_folder_ = IO::getEnvironment().RestartFolder();
-    if (!fs::exists(restart_folder_))
-    {
-        fs::create_directory(restart_folder_);
-    }
 }
 //=============================================================================================//
 void SimbodyStateEngine::InitializeState()
@@ -273,6 +269,7 @@ void SimbodyStateEngine::writeStateToXml(int ite_rst, SimTK::RungeKuttaMersonInt
         ele_ite = ele_ite->NextSiblingElement();
     }
     std::string filefullpath = restart_folder_ + "/simbody_rst_" + std::to_string(ite_rst) + ".xml";
+    IOEnvironment::createFolderOfFile(filefullpath);
     simbody_xml_parser_.writeToXmlFile(filefullpath);
 }
 //=============================================================================================//

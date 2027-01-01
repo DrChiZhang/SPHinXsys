@@ -239,7 +239,7 @@ void RegressionTestTimeAverage<ObserveMethodType>::filterExtremeValues()
     filterLocalResult(this->current_result_);
     filefullpath_filter_output_ = this->input_folder_path_ + "/" +
                                   this->dynamics_identifier_name_ + "_" + this->quantity_name_ + ".dat";
-    std::ofstream out_file(filefullpath_filter_output_.c_str(), std::ios::app);
+    std::ofstream out_file = this->createFile(filefullpath_filter_output_);
     out_file << "run_time"
              << "   ";
     for (int k = 0; k != this->observation_; ++k)

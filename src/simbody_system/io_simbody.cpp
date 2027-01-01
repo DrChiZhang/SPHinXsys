@@ -9,13 +9,16 @@ WriteSimBodyPinData::
     WriteSimBodyPinData(SPHSystem &sph_system, SimTK::RungeKuttaMersonIntegrator &integ,
                         SimTK::MobilizedBody::Pin &pinbody)
     : WriteSimBodyStates<SimTK::MobilizedBody::Pin>(sph_system, integ, pinbody),
-      filefullpath_(io_environment_.OutputFolder() + "/mb_pinbody_data.dat") {}
+      filefullpath_(io_environment_.OutputFolderName() + "/mb_pinbody_data.dat")
+{
+    header_written_ = isFileContinued(filefullpath_);
+}
 //=============================================================================================//
 void WriteSimBodyPinData::writeToFile(size_t iteration_step)
 {
     if (!header_written_)
     {
-        std::ofstream out_file(filefullpath_.c_str(), std::ios::app);
+        std::ofstream out_file = createFile(filefullpath_);
 
         out_file << "\"time\""
                  << "   ";
@@ -45,13 +48,16 @@ WriteSimBodyCableData::
     WriteSimBodyCableData(SPHSystem &sph_system, SimTK::RungeKuttaMersonIntegrator &integ,
                           SimTK::CableSpring &cable1, std::string cable_inf)
     : WriteSimBodyStates<SimTK::CableSpring>(sph_system, integ, cable1),
-      filefullpath_(io_environment_.OutputFolder() + "/cable" + cable_inf + ".dat") {}
+      filefullpath_(io_environment_.OutputFolderName() + "/cable" + cable_inf + ".dat")
+{
+    header_written_ = isFileContinued(filefullpath_);
+}
 //=============================================================================================//
 void WriteSimBodyCableData::writeToFile(size_t iteration_step)
 {
     if (!header_written_)
     {
-        std::ofstream out_file(filefullpath_.c_str(), std::ios::app);
+        std::ofstream out_file = createFile(filefullpath_);
 
         out_file << "\"time\""
                  << "   ";
@@ -99,13 +105,16 @@ WriteSimBodyPlanarData::
     WriteSimBodyPlanarData(SPHSystem &sph_system, SimTK::RungeKuttaMersonIntegrator &integ,
                            SimTK::MobilizedBody::Planar &planar_body)
     : WriteSimBodyStates<SimTK::MobilizedBody::Planar>(sph_system, integ, planar_body),
-      filefullpath_(io_environment_.OutputFolder() + "/mb_planar_data.dat") {}
+      filefullpath_(io_environment_.OutputFolderName() + "/mb_planar_data.dat")
+{
+    header_written_ = isFileContinued(filefullpath_);
+}
 //=============================================================================================//
 void WriteSimBodyPlanarData::writeToFile(size_t iteration_step)
 {
     if (!header_written_)
     {
-        std::ofstream out_file(filefullpath_.c_str(), std::ios::app);
+        std::ofstream out_file = createFile(filefullpath_);
 
         out_file << "\"time\""
                  << "   ";
@@ -139,13 +148,16 @@ WriteSimBodyFreeRotationMatrix::
     WriteSimBodyFreeRotationMatrix(SPHSystem &sph_system, SimTK::RungeKuttaMersonIntegrator &integ,
                                    SimTK::MobilizedBody::Free &free_body)
     : WriteSimBodyStates<SimTK::MobilizedBody::Free>(sph_system, integ, free_body),
-      filefullpath_(IO::getEnvironment().OutputFolder() + "/RotationMatrix.dat") {}
+      filefullpath_(io_environment_.OutputFolderName() + "/RotationMatrix.dat")
+{
+    header_written_ = isFileContinued(filefullpath_);
+}
 //=============================================================================================//
 void WriteSimBodyFreeRotationMatrix::writeToFile(size_t iteration_step)
 {
     if (!header_written_)
     {
-        std::ofstream out_file(filefullpath_.c_str(), std::ios::app);
+        std::ofstream out_file = createFile(filefullpath_);
 
         out_file << "\"time\""
                  << "   ";
@@ -204,13 +216,16 @@ WriteSimBodyVelocity::
     WriteSimBodyVelocity(SPHSystem &sph_system, SimTK::RungeKuttaMersonIntegrator &integ,
                          SimTK::MobilizedBody::Free &free_body)
     : WriteSimBodyStates<SimTK::MobilizedBody::Free>(sph_system, integ, free_body),
-      filefullpath_(IO::getEnvironment().OutputFolder() + "/BodyVelocity.dat") {};
+      filefullpath_(io_environment_.OutputFolderName() + "/BodyVelocity.dat")
+{
+    header_written_ = isFileContinued(filefullpath_);
+}
 //=============================================================================================//
 void WriteSimBodyVelocity::writeToFile(size_t iteration_step)
 {
     if (!header_written_)
     {
-        std::ofstream out_file(filefullpath_.c_str(), std::ios::app);
+        std::ofstream out_file = createFile(filefullpath_);
 
         out_file << "\"time\""
                  << "   ";

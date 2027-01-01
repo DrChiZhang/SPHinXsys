@@ -5,9 +5,9 @@
 namespace SPH
 {
 //=================================================================================================//
-void GeometricShapeBox::writeGeometricShapeBoxToVtp(Real scale_factor)
+void GeometricShapeBox::writeGeometricShapeBoxToVtp(Real scale_factor, const std::string &file_path)
 {
-    std::string filefullpath = IO::getEnvironment().OutputFolder() + "/Shape" + Name() + ".vtp";
+    std::string filefullpath = file_path.empty() ? IO::getEnvironment().OutputFolder() + "/Shape" + Name() + ".vtp" : file_path;
 
     if (fs::exists(filefullpath))
     {

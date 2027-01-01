@@ -98,10 +98,10 @@ void GeometricShapeCylinder::writeGeometricShapeCylinderToVtp(Real scale_factor)
     shape.writTriangleMeshShapeToVtp(getTransform(), scale_factor);
 }
 //=================================================================================================//
-void GeometricShapeBox::writeGeometricShapeBoxToVtp(Real scale_factor)
+void GeometricShapeBox::writeGeometricShapeBoxToVtp(Real scale_factor, const std::string &file_path)
 {
     TriangleMeshShapeBrick shape(HalfSize(), 1, Vecd::Zero(), Name());
-    shape.writTriangleMeshShapeToVtp(getTransform(), scale_factor);
+    shape.writTriangleMeshShapeToVtp(getTransform(), scale_factor, file_path);
 }
 //=================================================================================================//
 } // namespace SPH

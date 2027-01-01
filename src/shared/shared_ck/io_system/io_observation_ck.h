@@ -71,7 +71,7 @@ class ObservedQuantityRecording<ExecutionPolicy, DataType, Parameters...>
     {
         if (!header_written_)
         {
-            std::ofstream out_file(filefullpath_output_.c_str(), std::ios::out);
+            std::ofstream out_file = this->createFile(filefullpath_output_);
             out_file << "run_time" << "   ";
             for (size_t i = 0; i != number_of_observe_; ++i)
             {
@@ -163,7 +163,7 @@ class ReducedQuantityRecording<ExecutionPolicy, LocalReduceMethodType> : public 
 
         if (!header_written_)
         {
-            std::ofstream out_file(filefullpath_output_.c_str(), std::ios::out);
+            std::ofstream out_file = this->createFile(filefullpath_output_);
             out_file << "\"run_time\"" << "   ";
             plt_engine_.writeAQuantityHeader(out_file, physical_quantity, quantity_name_);
             out_file << "\n";

@@ -44,6 +44,7 @@ class Shape;
 class Quantity;
 class RigidBodySystem;
 class BodyStatesRecording;
+class IOEnvironment;
 using SPHBodyVector = StdVec<SPHBody *>;
 /**
  * @class SPHSystem
@@ -51,6 +52,8 @@ using SPHBodyVector = StdVec<SPHBody *>;
  */
 class SPHSystem
 {
+    SharedPtr<IOEnvironment> io_environment_; /**< destroyed after all objects of the system. */
+    SharedPtr<void> thread_limit_;            /**< released with the system. */
     DataContainerUniquePtrAssemble<SingleVariable> all_system_variable_ptrs_;
     UniquePtrsKeeper<Quantity> unique_system_variable_ptrs_;
     UniquePtrsKeeper<SPHBody> sph_bodies_keeper_;
@@ -59,6 +62,8 @@ class SPHSystem
     UniquePtrKeeper<RigidBodySystem> rigid_body_system_keeper_;
 
   public:
+    /** A number of threads less than that of the hardware limits all parallel computing in the process
+     *  during the lifetime of the system. The smallest limit of the existing systems is used. */
     SPHSystem(BoundingBoxd system_domain_bounds, Real global_resolution,
               size_t number_of_threads = std::thread::hardware_concurrency());
     virtual ~SPHSystem();
@@ -66,6 +71,8 @@ class SPHSystem
 #ifdef BOOST_AVAILABLE
     SPHSystem *handleCommandlineOptions(int ac, char *av[]);
 #endif
+    /** The folders and parameters of this system. */
+    IOEnvironment &getIOEnvironment() { return *io_environment_; };
     bool isPhysical() { return is_physical_; };
     void writeSystemDomainShapeToVtp(Real scale_factor = 1.0);
     void setRunParticleRelaxation(bool run_particle_relaxation) { run_particle_relaxation_ = run_particle_relaxation; };

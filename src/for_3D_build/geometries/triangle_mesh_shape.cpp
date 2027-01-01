@@ -8,9 +8,10 @@ namespace SPH
 //=================================================================================================//
 TriangleMeshShape::TriangleMeshShape(const std::string &shape_name) : Shape(shape_name) {}
 //=================================================================================================//
-void TriangleMeshShape::writTriangleMeshShapeToVtp(Transform transform, Real scale_factor)
+void TriangleMeshShape::writTriangleMeshShapeToVtp(
+    Transform transform, Real scale_factor, const std::string &file_path)
 {
-    std::string filefullpath = IO::getEnvironment().OutputFolder() + "/Shape" + name_ + ".vtp";
+    std::string filefullpath = file_path.empty() ? IO::getEnvironment().OutputFolder() + "/Shape" + name_ + ".vtp" : file_path;
 
     if (fs::exists(filefullpath))
     {
@@ -176,7 +177,6 @@ TriangleMeshShapeSTL::TriangleMeshShapeSTL(const std::string &file_name, const T
                                            Real scale_factor, const std::string &shape_name)
     : TriangleMeshShape(shape_name)
 {
-    IO::initEnvironment();
     IOEnvironment &io_env = IO::getEnvironment();
     std::string file_path_name = io_env.InputFolder() + "/" + file_name;
     if (!fs::exists(file_path_name))

@@ -9,7 +9,6 @@ namespace SPH
 //=================================================================================================//
 ANSYSMesh::ANSYSMesh(const std::string &file_name)
 {
-    IO::initEnvironment();
     IOEnvironment &io_env = IO::getEnvironment();
     std::string full_path = io_env.InputFolder() + "/" + file_name;
     getDataFromMeshFile(full_path);

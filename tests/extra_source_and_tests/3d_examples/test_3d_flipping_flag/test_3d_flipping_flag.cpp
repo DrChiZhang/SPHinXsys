@@ -70,7 +70,7 @@ void run_fsi(Real res_factor, Real res_ratio)
     auto bbox = bbox_fluid.add(bbox_lower_wall).add(bbox_upper_wall);
     SPHSystem sph_system(bbox, dp_f);
     auto &io_environment = IO::getEnvironment();
-    io_environment.resetOutputFolder("./output_" + std::to_string(res_factor) + "_" + std::to_string(res_ratio), true);
+    io_environment.resetOutputFolder("./output_" + std::to_string(res_factor) + "_" + std::to_string(res_ratio));
     //----------------------------------------------------------------------
     //	Creating body, materials and particles.
     //----------------------------------------------------------------------
