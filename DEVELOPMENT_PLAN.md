@@ -58,7 +58,8 @@
 
 ## 阶段 2：GPU 加速
 
-- [ ] 2.1 安装 oneAPI 与 NVIDIA 插件，测真实算例的耗时分布
+- [x] 2.1a 安装 SYCL/CUDA 工具链（在 `../deps`，见记录）
+- [ ] 2.1b 测真实算例的耗时分布
 - [ ] 2.2 邻居表交错存储
 - [ ] 2.3 解析核函数，每对粒子只算一次距离
 - [ ] 2.4 位置与体积打包，减少同步
@@ -104,5 +105,11 @@
   - 不装 Simbody 时全部 3D 目标可编译，程序不再链接 Simbody、BLAS、LAPACK。验收算例通过，溃坝 3 次全过。
   - 自由浮箱换用自研模块后平均高度 0.990 m，漂移 7.8 cm（原 7.2 cm），说明漂移不来自 Simbody，应在 SPH 一侧查。
   - 5 个旧版 3D 算例直接使用 Simbody 类型，未迁移，只在开关打开时编译：`stfb`、`nonlinear_wave_fsi`、`twisting_rigid_elastic_bar`、`play_simbody`、`muscle_solid_contact`。2D 对应算例同样处理；2D 库只确认了能编译。
-  - 单精度构建下单元测试通过。SYCL 构建尚未验证，本机没有 icpx。
+  - 单精度构建下单元测试通过。SYCL 构建当时未验证，后来已在 H100 上通过，见下。
   - CI 未改：若要继续测上述旧算例，需在 `.github/workflows/ci.yml` 加 `-D SPHINXSYS_USE_SIMBODY=ON`。
+- 2027-01-01：GPU 工具链可用，全部在 `../deps`，未改系统环境。
+  - 当前网络解析不到 Codeplay 域名，拿不到 oneAPI 的 NVIDIA 插件，改用 Intel 开源的 DPC++ v7.2.1（自带 CUDA 后端，与 oneAPI 2026.2.1 同一分支），加 oneDPL 2022.14.0。CMake 已允许该编译器（识别为 Clang）。
+  - Eigen 3.4.0 和 3.4.1 在 SYCL 内核里报函数指针错误，GPU 构建用 5.0.1；CPU 构建仍用系统的 3.4.0。
+  - 构建：`../deps/configure_sycl.sh <源码> <构建目录>`；运行前 `source ../deps/sycl_env.sh`。
+  - H100 上通过：溃坝、`stfb_sycl`、颗粒堆、自由浮箱、`test_particle_reduce_sycl`。其余 SYCL 算例尚未编译。
+  - 自由浮箱在 GPU（单精度）上漂移 1.4 cm，CPU（双精度）为 7.8 cm，平均高度都是 0.990 m：漂移对舍入和求和顺序敏感，供 0.11 参考。

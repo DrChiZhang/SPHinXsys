@@ -66,8 +66,13 @@ TEST(particle_reduce, test_sycl)
             Vec3d a = torque_sycl[i].cross(force_sycl[i]);
             return TorqueAndForce(a, force_sycl[i]);
         });
-    EXPECT_EQ(sum, sum_ck);
-    EXPECT_EQ(sum, sum_sycl);
+    // The order of summation is different, the terms are of order one.
+    const Real tolerance = Real(torques.size()) * std::numeric_limits<Real>::epsilon();
+    for (const TorqueAndForce &result : {sum_ck, sum_sycl})
+    {
+        EXPECT_LT((result.first - sum.first).norm(), tolerance);
+        EXPECT_LT((result.second - sum.second).norm(), tolerance);
+    }
 }
 
 int main(int argc, char *argv[])
