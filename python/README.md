@@ -81,6 +81,11 @@ heights differ by 2 to 4 cm (root mean square, initial height 55 cm), and the pr
 the impact phase (2 to 4 s) by less than 10 %. The peaks of impact pressures are not reliable, because they depend on
 the artificial speed of sound (`max_speed`), and the pressure is too high near the ground shortly after the impact.
 
+[validation/heave_decay.py](validation/heave_decay.py) releases a sphere above its floating position and
+[validation/compare_heave_decay.py](validation/compare_heave_decay.py) compares the motion with an experiment. The period is
+right within 5 %, but the motion is damped too much: the first trough is 16 to 24 % too small. This does not improve with
+a smaller spacing, and the cause is not known. Water at rest also keeps a velocity of some cm/s.
+
 ## Limits
 
 - One liquid, which is weakly compressible. There is no surface tension and no air.
