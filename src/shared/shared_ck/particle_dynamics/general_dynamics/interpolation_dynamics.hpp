@@ -40,7 +40,7 @@ void Interpolation<Contact<DataType, Parameters...>>::InteractKernel::interact(s
     DataType interpolated_quantity(zero_value_);
     Real ttl_weight(0);
 
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real weight_j = this->W_ij(index_i, index_j) * contact_Vol_[index_j];
@@ -68,7 +68,7 @@ void Interpolation<Contact<DataType, RestoringCorrection, Parameters...>>::Inter
     PredictVecd prediction = zero_prediction_;
     RestoreMatd restoring_matrix = Eps * RestoreMatd::Identity();
 
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd e_ij = this->e_ij(index_i, index_j);

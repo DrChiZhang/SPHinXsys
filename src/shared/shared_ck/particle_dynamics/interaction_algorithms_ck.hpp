@@ -93,13 +93,23 @@ InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Inner<Parameters...
 }
 //=================================================================================================//
 template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
+auto InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Inner<Parameters...>>>::
+    collectInteractKernels()
+{
+    return std::make_tuple(kernel_implementation_.getComputingKernel());
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
 void InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Inner<Parameters...>>>::
     runInteraction(Real dt)
 {
     InteractKernel *interact_kernel = kernel_implementation_.getComputingKernel();
     particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
                  [=](size_t i)
-                 { interact_kernel->interact(i, dt); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, interact_kernel);
+                     kernel.interact(i, dt);
+                 });
 
     this->logger_->debug(
         "InteractionDynamicsCK::runInteraction() for {} at {}",
@@ -119,6 +129,13 @@ InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Contact<Parameters.
 }
 //=================================================================================================//
 template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
+auto InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Contact<Parameters...>>>::
+    collectInteractKernels()
+{
+    return std::make_tuple(contact_kernel_implementation_->getComputingKernel());
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType, typename... Parameters>
 void InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Contact<Parameters...>>>::
     runInteraction(Real dt)
 {
@@ -126,7 +143,8 @@ void InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Contact<Parame
     particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
                  [=](size_t i)
                  {
-                     interact_kernel->interact(i, dt);
+                     auto &&kernel = localKernel(ExecutionPolicy{}, interact_kernel);
+                     kernel.interact(i, dt);
                  });
 
     this->logger_->debug(
@@ -206,7 +224,10 @@ void InteractionDynamicsCK<ExecutionPolicy, InteractionType<RelationType<WithUpd
     UpdateKernel *update_kernel = kernel_implementation_.getComputingKernel();
     particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
                  [=](size_t i)
-                 { update_kernel->update(i, dt); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, update_kernel);
+                     kernel.update(i, dt);
+                 });
 
     this->logger_->debug(
         "InteractionDynamicsCK::runUpdateStep() for {} at {}",
@@ -261,7 +282,10 @@ void InteractionDynamicsCK<ExecutionPolicy, InteractionType<RelationType<OneLeve
     InitializeKernel *initialize_kernel = initialize_kernel_implementation_.getComputingKernel();
     particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
                  [=](size_t i)
-                 { initialize_kernel->initialize(i, dt); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, initialize_kernel);
+                     kernel.initialize(i, dt);
+                 });
 
     this->logger_->debug(
         "InteractionDynamicsCK::runInitializationStep() for {} at {}",
@@ -277,7 +301,10 @@ void InteractionDynamicsCK<ExecutionPolicy, InteractionType<RelationType<OneLeve
     UpdateKernel *update_kernel = update_kernel_implementation_.getComputingKernel();
     particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
                  [=](size_t i)
-                 { update_kernel->update(i, dt); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, update_kernel);
+                     kernel.update(i, dt);
+                 });
 
     this->logger_->debug(
         "InteractionDynamicsCK::runUpdateStep() for {} at {}",
@@ -299,8 +326,49 @@ template <class ExecutionPolicy, template <typename...> class InteractionType,
 void InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction, Others...>>::
     runInteractionStep(Real dt)
 {
+    if constexpr (std::is_base_of_v<DeviceExecution<ParallelPolicy>, ExecutionPolicy> && sizeof...(Others) != 0)
+    {
+        if (isSameRange(this->identifier_))
+        {
+            using RangeIdentifier =
+                typename std::remove_pointer_t<decltype(this->identifier_)>::RangeIdentifier;
+            auto interact_kernels = collectInteractKernels();
+            particle_for(LoopRangeCK<ExecutionPolicy, RangeIdentifier>(*this->identifier_),
+                         [=](size_t i)
+                         {
+                             auto interact = [&](auto *interact_kernel)
+                             {
+                                 auto &&kernel = localKernel(ExecutionPolicy{}, interact_kernel);
+                                 kernel.interact(i, dt);
+                             };
+                             std::apply([&](auto *...kernels)
+                                        { (interact(kernels), ...); }, interact_kernels);
+                         });
+            return;
+        }
+    }
+
     InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction>>::runInteractionStep(dt);
     other_interactions_.runInteractionStep(dt);
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType,
+          class FirstInteraction, class... Others>
+auto InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction, Others...>>::
+    collectInteractKernels()
+{
+    return std::tuple_cat(
+        InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction>>::collectInteractKernels(),
+        other_interactions_.collectInteractKernels());
+}
+//=================================================================================================//
+template <class ExecutionPolicy, template <typename...> class InteractionType,
+          class FirstInteraction, class... Others>
+bool InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction, Others...>>::
+    isSameRange(const void *identifier) const
+{
+    return InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction>>::isSameRange(identifier) &&
+           other_interactions_.isSameRange(identifier);
 }
 //=================================================================================================//
 } // namespace SPH

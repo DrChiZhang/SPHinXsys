@@ -16,18 +16,6 @@ void PltEngine::writeAQuantityHeader(
 }
 //=============================================================================================//
 void PltEngine::writeAQuantityHeader(
-    std::ofstream &out_file, const SimTK::SpatialVec &quantity, const std::string &quantity_name)
-{
-    std::string torque = quantity_name + "Torque";
-    for (int i = 0; i != 3; ++i)
-        out_file << "\"" << torque << "[" << i << "]\"" << "   ";
-
-    std::string force = quantity_name + "Force";
-    for (int i = 0; i != 3; ++i)
-        out_file << "\"" << force << "[" << i << "]\"" << "   ";
-}
-//=============================================================================================//
-void PltEngine::writeAQuantityHeader(
     std::ofstream &out_file, const TorqueAndForce &quantity, const std::string &quantity_name)
 {
     std::string torque = quantity_name + "Torque";
@@ -42,14 +30,6 @@ void PltEngine::writeAQuantityHeader(
 void PltEngine::writeAQuantity(std::ofstream &out_file, const Real &quantity)
 {
     out_file << std::fixed << std::setprecision(9) << quantity << "   ";
-}
-//=============================================================================================//
-void PltEngine::writeAQuantity(std::ofstream &out_file, const SimTK::SpatialVec &quantity)
-{
-    for (int i = 0; i < 3; ++i)
-        out_file << std::fixed << std::setprecision(9) << quantity[0][i] << "   ";
-    for (int i = 0; i < 3; ++i)
-        out_file << std::fixed << std::setprecision(9) << quantity[1][i] << "   ";
 }
 //=============================================================================================//
 void PltEngine::writeAQuantity(std::ofstream &out_file, const TorqueAndForce &quantity)

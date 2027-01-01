@@ -32,6 +32,8 @@
 #include "interaction_ck.hpp"
 #include "simple_algorithms_ck.h"
 
+#include <tuple>
+
 namespace SPH
 {
 template <typename...>
@@ -138,6 +140,10 @@ class InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Inner<Paramet
     InteractionDynamicsCK(Args &&...args);
     virtual ~InteractionDynamicsCK() {};
 
+    /** Used when several interactions are computed together. */
+    auto collectInteractKernels();
+    bool isSameRange(const void *identifier) const { return identifier == this->identifier_; };
+
   protected:
     void runInteraction(Real dt);
 };
@@ -157,6 +163,10 @@ class InteractionDynamicsCK<ExecutionPolicy, Base, InteractionType<Contact<Param
     template <typename... Args>
     InteractionDynamicsCK(Args &&...args);
     virtual ~InteractionDynamicsCK() {};
+
+    /** Used when several interactions are computed together. */
+    auto collectInteractKernels();
+    bool isSameRange(const void *identifier) const { return identifier == this->identifier_; };
 
   protected:
     void runInteraction(Real dt);
@@ -242,6 +252,8 @@ class InteractionDynamicsCK<ExecutionPolicy, InteractionType<>>
   public:
     InteractionDynamicsCK() {};
     void runInteractionStep(Real dt = 0.0) {};
+    auto collectInteractKernels() { return std::tuple<>{}; };
+    bool isSameRange(const void *identifier) const { return true; };
 };
 
 template <class ExecutionPolicy, template <typename...> class InteractionType,
@@ -256,7 +268,13 @@ class InteractionDynamicsCK<ExecutionPolicy, InteractionType<FirstInteraction, O
     template <class FirstParameterSet, typename... OtherParameterSets>
     explicit InteractionDynamicsCK(
         FirstParameterSet &&first_parameter_set, OtherParameterSets &&...other_parameter_sets);
+    /** On the device, all interactions of a particle are computed within a single kernel,
+     * as the cost of launching and finishing a kernel is considerable.
+     * This is equivalent to computing them one after another, because the interactions only
+     * accumulate to the same variables of the particle itself, which are not read from its neighbors. */
     virtual void runInteractionStep(Real dt = 0.0) override;
+    auto collectInteractKernels();
+    bool isSameRange(const void *identifier) const;
 };
 } // namespace SPH
 #endif // INTERACTION_ALGORITHMS_CK_H

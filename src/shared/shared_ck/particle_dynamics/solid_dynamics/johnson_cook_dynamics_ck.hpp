@@ -71,7 +71,7 @@ void JohnsonCookIntegration1stHalfCK<Inner<OneLevel, Parameters...>>::InteractKe
     {
         const Vecd zero = Vecd::Zero();
         const Real inv_W0 = Real(1) / this->W0(i, zero);
-        for (UnsignedInt n = this->FirstNeighbor(i); n != this->LastNeighbor(i); ++n)
+        for (auto n = this->FirstNeighbor(i); n != this->LastNeighbor(i); ++n)
         {
             const UnsignedInt j = this->neighbor_index_[n];
             if (!active_[j])
@@ -103,7 +103,7 @@ void JohnsonCookIntegration2ndHalfCK<Inner<OneLevel, Parameters...>>::InteractKe
 {
     Matd rate = Matd::Zero();
     if (active_[i])
-        for (UnsignedInt n = this->FirstNeighbor(i); n != this->LastNeighbor(i); ++n)
+        for (auto n = this->FirstNeighbor(i); n != this->LastNeighbor(i); ++n)
         {
             const UnsignedInt j = this->neighbor_index_[n];
             if (active_[j])

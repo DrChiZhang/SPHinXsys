@@ -3,7 +3,7 @@
  * @brief 	 This is the case file for 3D still floating body using computing kernel.
  * @author   Nicolò Salis and Xiangyu Hu
  */
-#include "simbody_system.h"
+#include "rigid_body_system.h"
 #include "sphinxsys.h" //SPHinXsys Library.
 using namespace SPH;
 //----------------------------------------------------------------------
@@ -238,20 +238,18 @@ int main(int ac, char *av[])
     //----------------------------------------------------------------------
     //	Define the multi-body system
     //----------------------------------------------------------------------
-    SimbodySystem simbody_system;
+    RigidBodySystem rigid_body_system;
     GeometricShapeBox fix_spot_shape(Transform(translation_str), halfsize_structure);
-    SolidBodyPartForSimbodyCK structure_multibody(structure, fix_spot_shape);
-    std::string structure_name = simbody_system.createRigidBody(structure_multibody);
-    SimTK::MobilizedBody &structure_mob = simbody_system.createMobilizedBody(structure_name, "Ground", "Planar");
-    simbody_system.addUniformGravity(Vec3d(0.0, 0.0, -gravity_g));
-    simbody_system.initializeStateForIntegrator();
+    RigidBodyPart structure_multibody(structure, fix_spot_shape);
+    UnsignedInt structure_index = rigid_body_system.addBody(structure_multibody, JointType::Planar);
+    rigid_body_system.setGravity(Vec3d(0.0, 0.0, -gravity_g));
     //----------------------------------------------------------------------
-    //	Coupling between SimBody and SPH
+    //	Coupling between the rigid body and SPH
     //----------------------------------------------------------------------
-    ReduceDynamicsCK<MainExecutionPolicy, solid_dynamics::TotalForceOnBodyPartForSimBodyCK>
-        force_on_structure(structure_multibody, simbody_system);
-    StateDynamics<MainExecutionPolicy, solid_dynamics::ConstraintBodyPartBySimBodyCK>
-        constraint_on_structure(structure_multibody, simbody_system);
+    ReduceDynamicsCK<MainExecutionPolicy, solid_dynamics::TotalForceOnBodyPartForRigidBodyCK>
+        force_on_structure(structure_multibody, rigid_body_system);
+    StateDynamics<MainExecutionPolicy, solid_dynamics::ConstraintBodyPartByRigidBodyCK>
+        constraint_on_structure(structure_multibody, rigid_body_system);
     //----------------------------------------------------------------------
     //	Define the methods for I/O operations and observations of the simulation.
     //----------------------------------------------------------------------
@@ -324,8 +322,8 @@ int main(int ac, char *av[])
                 if (total_time >= relax_time) // coupled rigid body dynamics.
                 {
                     TorqueAndForce torque_and_force = force_on_structure.exec();
-                    simbody_system.updateForceOnBody(structure_mob, torque_and_force);
-                    simbody_system.stepSimbodySystemBy(acoustic_dt);
+                    rigid_body_system.updateForceOnBody(structure_index, torque_and_force);
+                    rigid_body_system.stepBy(acoustic_dt);
                     constraint_on_structure.exec();
                 }
 

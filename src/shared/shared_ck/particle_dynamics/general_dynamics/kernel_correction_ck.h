@@ -150,6 +150,31 @@ class LinearCorrectionMatrixScope : public BaseLocalDynamics<DynamicsIdentifier>
     ParticleScopeTypeCK<ParticleScope> within_scope_method_;
 };
 
+/** Sum of the corrected divergence, vel_diff * (correction * nablaW_ijV_j), over the neighbors.
+ * The correction of the particle itself is only applied once after the summation. */
+template <typename CorrectionDataType>
+class CorrectedDivergenceSum;
+
+template <>
+class CorrectedDivergenceSum<Real>
+{
+    Real sum_ = Real(0);
+
+  public:
+    inline void add(const Vecd &vel_diff, const Vecd &nablaW_ijV_j) { sum_ += vel_diff.dot(nablaW_ijV_j); };
+    inline Real getCorrected(Real correction) const { return correction * sum_; };
+};
+
+template <>
+class CorrectedDivergenceSum<Matd>
+{
+    Matd sum_ = Matd::Zero();
+
+  public:
+    inline void add(const Vecd &vel_diff, const Vecd &nablaW_ijV_j) { sum_ += vel_diff * nablaW_ijV_j.transpose(); };
+    inline Real getCorrected(const Matd &correction) const { return correction.cwiseProduct(sum_).sum(); };
+};
+
 class NoKernelCorrectionCK : public KernelCorrection
 {
   public:

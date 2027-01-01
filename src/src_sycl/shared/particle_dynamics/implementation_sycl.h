@@ -34,6 +34,8 @@
 #include "execution_policy.h"
 #include "implementation.h"
 #include "ownership.h"
+#include <cstring>
+#include <sycl/ext/oneapi/experimental/enqueue_functions.hpp>
 #include <sycl/sycl.hpp>
 
 namespace SPH
@@ -56,10 +58,13 @@ class ExecutionInstance
     {
         if (!sycl_queue_)
         {
-            sycl_queue_ = makeUnique<sycl::queue>(sycl::default_selector_v);
+            // The kernels are executed in the order of launching, so that the host
+            // only waits when it needs data from the device.
+            sycl_queue_ = makeUnique<sycl::queue>(
+                sycl::default_selector_v, sycl::property_list{sycl::property::queue::in_order()});
             auto device = sycl_queue_->get_device();
             unsigned long max_workgroup_size = device.get_info<sycl::info::device::max_work_group_size>();
-            work_group_size_ = SMIN(max_workgroup_size, 64UL);
+            work_group_size_ = SMIN(max_workgroup_size, 128UL);
         }
         return *sycl_queue_;
     }
@@ -85,11 +90,45 @@ class ExecutionInstance
         return getUniformNdRange(global_size, work_group_size_);
     }
 
+    /** Launch a kernel on a one-dimensional range without waiting for its completion. */
+    template <class UnaryFunc>
+    void launch(size_t loop_bound, const UnaryFunc &unary_func)
+    {
+        if (loop_bound == 0)
+            return;
+        DeviceWritable::countLaunch();
+        sycl::ext::oneapi::experimental::nd_launch(
+            getQueue(), getUniformNdRange(loop_bound),
+            [=](sycl::nd_item<1> index)
+            {
+                if (index.get_global_id(0) < loop_bound)
+                    unary_func(index.get_global_id(0));
+            });
+    }
+
+    /** Host memory which can be written by device kernels, kept for reuse. */
+    void *getHostBuffer(size_t bytes)
+    {
+        if (host_buffer_size_ < bytes)
+        {
+            if (host_buffer_ != nullptr)
+            {
+                getQueue().wait_and_throw();
+                sycl::free(host_buffer_, getQueue());
+            }
+            host_buffer_ = sycl::malloc_host(bytes, getQueue());
+            host_buffer_size_ = bytes;
+        }
+        return host_buffer_;
+    }
+
   private:
     ExecutionInstance() : work_group_size_(128), sycl_queue_() {}
 
     size_t work_group_size_;
     UniquePtr<sycl::queue> sycl_queue_;
+    void *host_buffer_ = nullptr; // not freed at exit, when the device context may already be closed
+    size_t host_buffer_size_ = 0;
 
 } static &execution_instance = ExecutionInstance::getInstance();
 
@@ -108,6 +147,21 @@ inline T *allocateDeviceShared(std::size_t size)
     return sycl::malloc_shared<T>(size, execution::execution_instance.getQueue());
 }
 
+/** Set a value on the device without waiting. Kernels launched before still use the old one. */
+template <class T>
+inline void setDeviceValue(const T &value, T *device)
+{
+    struct Bytes // not all data types are declared as device copyable
+    {
+        alignas(T) unsigned char data[sizeof(T)];
+    } bytes;
+    std::memcpy(&bytes, &value, sizeof(T));
+    sycl::ext::oneapi::experimental::single_task(
+        execution::execution_instance.getQueue(),
+        [=]()
+        { *reinterpret_cast<Bytes *>(device) = bytes; });
+}
+
 template <class T>
 inline T *allocateHostStaging(std::size_t size)
 {
@@ -117,7 +171,9 @@ inline T *allocateHostStaging(std::size_t size)
 template <class T>
 inline void freeDeviceData(T *device_mem)
 {
-    sycl::free(device_mem, execution::execution_instance.getQueue());
+    auto &queue = execution::execution_instance.getQueue();
+    queue.wait_and_throw(); // the memory may still be in use by a launched kernel
+    sycl::free(device_mem, queue);
 }
 
 template <class T>

@@ -22,7 +22,7 @@ class AdaptiveSmoothingLength::ContinuousSmoothingLengthRatio : public UnitSmoot
 //=================================================================================================//
 class AdaptiveSmoothingLength::SmoothedSpacing
 {
-    KernelTabulatedCK smoothing_kernel_;
+    KernelFunctionCK smoothing_kernel_;
     Real kernel_size_, inv_w0_;
     Real finest_spacing_bound_, coarsest_spacing_bound_;
 

@@ -42,7 +42,7 @@ class RealBody;
 class RelationBase;
 class Shape;
 class Quantity;
-class SimbodySystem;
+class RigidBodySystem;
 class BodyStatesRecording;
 using SPHBodyVector = StdVec<SPHBody *>;
 /**
@@ -56,7 +56,7 @@ class SPHSystem
     UniquePtrsKeeper<SPHBody> sph_bodies_keeper_;
     UniquePtrsKeeper<Shape> shapes_keeper_;
     UniquePtrsKeeper<RelationBase> relations_keeper_;
-    UniquePtrKeeper<SimbodySystem> simbody_system_keeper_;
+    UniquePtrKeeper<RigidBodySystem> rigid_body_system_keeper_;
 
   public:
     SPHSystem(BoundingBoxd system_domain_bounds, Real global_resolution,
@@ -93,7 +93,7 @@ class SPHSystem
     void addObservationBody(SPHBody *sph_body) { observation_bodies_.push_back(sph_body); };
     BoundingBoxd getSystemDomainBounds() { return system_bounds_; };
     void setSystemDomainBounds(const BoundingBoxd &domain_bounds) { system_bounds_ = domain_bounds; };
-    SimbodySystem &getSimbodySystem();
+    RigidBodySystem &getRigidBodySystem();
 
     template <typename DataType>
     SingleVariable<DataType> *registerSystemVariable(

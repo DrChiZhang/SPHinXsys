@@ -83,7 +83,7 @@ void ShearIntegration<Inner<OneLevel, MaterialType, Parameters...>>::
 {
     Vecd sum_shear = Vecd::Zero();
     Vecd sum_hourglass = Vecd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real dW_ijV_j = this->dW_ij(index_i, index_j) * Vol_[index_j];
@@ -175,7 +175,7 @@ void InelasticShearIntegration<Inner<OneLevel, MaterialType, Parameters...>>::
 {
     Vecd sum_shear = Vecd::Zero();
     Vecd sum_hourglass = Vecd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real dW_ijV_j = this->dW_ij(index_i, index_j) * Vol_[index_j];
@@ -209,7 +209,7 @@ void InelasticShearIntegration<Inner<OneLevel, MaterialType, Parameters...>>::
     UpdateKernel::update(size_t index_i, Real dt)
 {
     Vecd hourglass_force = Vecd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real dW_ijV_j = this->dW_ij(index_i, index_j) * Vol_[index_j];

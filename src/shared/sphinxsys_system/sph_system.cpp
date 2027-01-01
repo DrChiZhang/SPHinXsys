@@ -4,8 +4,7 @@
 #include "geometric_shape.h"
 #include "io_environment.h"
 #include "predefined_bodies.h"
-#include "simbody_system.h"
-#include "state_engine.h"
+#include "rigid_body_system.h"
 
 #define TBB_PREVIEW_GLOBAL_CONTROL 1
 #include "tbb/global_control.h"
@@ -219,13 +218,13 @@ SPHSystem *SPHSystem::handleCommandlineOptions(int ac, char *av[])
 }
 #endif
 //=================================================================================================//
-SimbodySystem &SPHSystem::getSimbodySystem()
+RigidBodySystem &SPHSystem::getRigidBodySystem()
 {
-    if (!simbody_system_keeper_.getPtr())
+    if (!rigid_body_system_keeper_.getPtr())
     {
-        simbody_system_keeper_.createPtr<SimbodySystem>();
+        rigid_body_system_keeper_.createPtr<RigidBodySystem>();
     }
-    return *simbody_system_keeper_.getPtr();
+    return *rigid_body_system_keeper_.getPtr();
 }
 //=================================================================================================//
 RelaxationSystem::RelaxationSystem(

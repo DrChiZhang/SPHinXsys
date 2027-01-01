@@ -272,6 +272,34 @@ TEST(test_xml, test_matrix_query)
 	}
 }
 
+/** Regression data written with Simbody have brackets and no space after the comma. */
+TEST(test_XmlParser, SimbodyVectorFormat)
+{
+	XmlParser xml_parser("xml_parser", "data");
+	xml_parser.first_element_->SetAttribute("Old", Vecd::Zero().size() == 3 ? "~[0.5,-2e-05,3]" : "~[0.5,-2e-05]");
+	Vecd value = Vecd::Zero();
+	xml_parser.queryAttributeValue(xml_parser.first_element_, "Old", value);
+	EXPECT_EQ(value[0], Real(0.5));
+	EXPECT_EQ(value[1], Real(-2e-05));
+}
+
+TEST(test_XmlParser, ExactRoundTrip)
+{
+	XmlParser xml_parser("xml_parser", "data");
+	Vecd value = Vecd::Ones() / Real(3), result = Vecd::Zero();
+	xml_parser.setAttributeToElement(xml_parser.first_element_, "Vector", value);
+	xml_parser.queryAttributeValue(xml_parser.first_element_, "Vector", result);
+	EXPECT_EQ(value, result);
+}
+
+TEST(test_XmlParser, MissingAttribute)
+{
+	XmlParser xml_parser("xml_parser", "data");
+	Real value = 0.0;
+	EXPECT_EXIT(xml_parser.queryAttributeValue(xml_parser.first_element_, "Missing", value),
+				testing::ExitedWithCode(1), "");
+}
+
 
 int main(int argc, char* argv[])
 {	

@@ -104,7 +104,7 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::setupAndCorrection()
                 exit(1);
             }
             else
-                this->result_xml_engine_in_.loadXmlFile(this->result_filefullpath_);
+                this->result_xml_parser_in_.loadXmlFile(this->result_filefullpath_);
         }
 
         if (!fs::exists(this->mean_variance_filefullpath_))
@@ -115,9 +115,9 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::setupAndCorrection()
         }
         else
         {
-            this->mean_variance_xml_engine_in_.loadXmlFile(this->mean_variance_filefullpath_);
-            SimTK::Xml::Element mean_element = this->mean_variance_xml_engine_in_.getChildElement("Mean_Element");
-            this->number_of_snapshot_old_ = std::distance(mean_element.element_begin(), mean_element.element_end());
+            this->mean_variance_xml_parser_in_.loadXmlFile(this->mean_variance_filefullpath_);
+            TinyXMLElement *mean_element = this->mean_variance_xml_parser_in_.findElement(this->mean_variance_xml_parser_in_.first_element_, "Mean_Element");
+            this->number_of_snapshot_old_ = this->mean_variance_xml_parser_in_.Size(mean_element);
 
             BiVector<VariableType> temp(SMAX(this->snapshot_, this->number_of_snapshot_old_), StdVec<VariableType>(this->observation_));
             meanvalue_ = temp;
@@ -151,13 +151,13 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::readMeanVarianceFromXml()
 {
     if (this->number_of_run_ > 1)
     {
-        SimTK::Xml::Element mean_element = this->mean_variance_xml_engine_in_.getChildElement("Mean_Element");
-        SimTK::Xml::Element variance_element = this->mean_variance_xml_engine_in_.getChildElement("Variance_Element");
+        TinyXMLElement *mean_element = this->mean_variance_xml_parser_in_.findElement(this->mean_variance_xml_parser_in_.first_element_, "Mean_Element");
+        TinyXMLElement *variance_element = this->mean_variance_xml_parser_in_.findElement(this->mean_variance_xml_parser_in_.first_element_, "Variance_Element");
         for (int k = 0; k != this->observation_; ++k)
         {
-            this->readDataFromXmlMemory(this->mean_variance_xml_engine_in_,
+            this->readDataFromXmlMemory(this->mean_variance_xml_parser_in_,
                                                       mean_element, k, this->meanvalue_, this->quantity_name_);
-            this->readDataFromXmlMemory(this->mean_variance_xml_engine_in_,
+            this->readDataFromXmlMemory(this->mean_variance_xml_parser_in_,
                                                       variance_element, k, this->variance_, this->quantity_name_);
         }
     }
@@ -191,17 +191,17 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::updateMeanVariance()
 template <class ObserveMethodType>
 void RegressionTestEnsembleAverage<ObserveMethodType>::writeMeanVarianceToXml()
 {
-    this->mean_variance_xml_engine_out_.addElementToXmlDoc("Mean_Element");
-    SimTK::Xml::Element mean_element = this->mean_variance_xml_engine_out_.getChildElement("Mean_Element");
+    this->mean_variance_xml_parser_out_.addNewElement(this->mean_variance_xml_parser_out_.first_element_, "Mean_Element");
+    TinyXMLElement *mean_element = this->mean_variance_xml_parser_out_.findElement(this->mean_variance_xml_parser_out_.first_element_, "Mean_Element");
     this->writeDataToXmlMemory(
-        this->mean_variance_xml_engine_out_, mean_element, this->meanvalue_new_,
+        this->mean_variance_xml_parser_out_, mean_element, this->meanvalue_new_,
         SMIN(this->snapshot_, this->number_of_snapshot_old_), this->observation_, this->quantity_name_, this->element_tag_);
-    this->mean_variance_xml_engine_out_.addElementToXmlDoc("Variance_Element");
-    SimTK::Xml::Element variance_element = this->mean_variance_xml_engine_out_.getChildElement("Variance_Element");
+    this->mean_variance_xml_parser_out_.addNewElement(this->mean_variance_xml_parser_out_.first_element_, "Variance_Element");
+    TinyXMLElement *variance_element = this->mean_variance_xml_parser_out_.findElement(this->mean_variance_xml_parser_out_.first_element_, "Variance_Element");
     this->writeDataToXmlMemory(
-        this->mean_variance_xml_engine_out_, variance_element, this->variance_new_,
+        this->mean_variance_xml_parser_out_, variance_element, this->variance_new_,
         SMIN(this->snapshot_, this->number_of_snapshot_old_), this->observation_, this->quantity_name_, this->element_tag_);
-    this->mean_variance_xml_engine_out_.writeToXmlFile(this->mean_variance_filefullpath_);
+    this->mean_variance_xml_parser_out_.writeToXmlFile(this->mean_variance_filefullpath_);
 }
 //=================================================================================================//
 template <class ObserveMethodType>

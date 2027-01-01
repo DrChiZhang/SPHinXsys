@@ -139,14 +139,21 @@ template <typename FunctionOnEach>
 void CellLinkedList<SPHAdaptation>::NeighborSearch::
     searchInRange(const FunctionOnEach &function, const BoundingBoxi &rang_box) const
 {
+    // The cells along the last dimension are successive in memory, so that they are searched together.
+    constexpr int last = Dimensions - 1;
+    const Arrayi lower = Arrayi::Zero().max(rang_box.lower_);
+    Arrayi upper = all_cells_.min(rang_box.upper_ + Arrayi::Ones());
+    const int successive_cells = upper[last] - lower[last];
+    upper[last] = lower[last] + 1;
     mesh_for_each(
-        Arrayi::Zero().max(rang_box.lower_), all_cells_.min(rang_box.upper_ + Arrayi::Ones()),
+        lower, upper,
         [&](const Arrayi &cell_index)
         {
             const UnsignedInt linear_index = LinearCellIndex(cell_index);
             // Since offset_cell_size_ has linear_cell_size_+1 elements, no boundary checks are needed.
             // offset_cell_size_[0] == 0 && offset_cell_size_[linear_cell_size_] == total_real_particles_
-            for (UnsignedInt n = cell_offset_[linear_index]; n < cell_offset_[linear_index + 1]; ++n)
+            const UnsignedInt end = cell_offset_[linear_index + successive_cells];
+            for (UnsignedInt n = cell_offset_[linear_index]; n < end; ++n)
             {
                 function(particle_index_[n]);
             }
@@ -195,14 +202,21 @@ template <typename FunctionOnEach>
 void CellLinkedList<AdaptiveSmoothingLength>::NeighborSearch::
     searchInRange(const FunctionOnEach &function, const BoundingBoxi &rang_box) const
 {
+    // The cells along the last dimension are successive in memory, so that they are searched together.
+    constexpr int last = Dimensions - 1;
+    const Arrayi lower = Arrayi::Zero().max(rang_box.lower_);
+    Arrayi upper = all_cells_.min(rang_box.upper_ + Arrayi::Ones());
+    const int successive_cells = upper[last] - lower[last];
+    upper[last] = lower[last] + 1;
     mesh_for_each(
-        Arrayi::Zero().max(rang_box.lower_), all_cells_.min(rang_box.upper_ + Arrayi::Ones()),
+        lower, upper,
         [&](const Arrayi &cell_index)
         {
             const UnsignedInt linear_index = LinearCellIndex(cell_index);
             // Since offset_cell_size_ has linear_cell_size_+1 elements, no boundary checks are needed.
             // offset_cell_size_[0] == 0 && offset_cell_size_[linear_cell_size_] == total_real_particles_
-            for (UnsignedInt n = cell_offset_[linear_index]; n < cell_offset_[linear_index + 1]; ++n)
+            const UnsignedInt end = cell_offset_[linear_index + successive_cells];
+            for (UnsignedInt n = cell_offset_[linear_index]; n < end; ++n)
             {
                 function(particle_index_[n]);
             }

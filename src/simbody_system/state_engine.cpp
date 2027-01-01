@@ -7,7 +7,7 @@ namespace SPH
 //=================================================================================================//
 SimbodyStateEngine::
     SimbodyStateEngine(SimTK::MultibodySystem &system)
-    : simbody_xml_engine_("state_xml", "mbsystem")
+    : simbody_xml_parser_("state_xml", "mbsystem")
 {
     mbsystem_ = system;
     restart_folder_ = IO::getEnvironment().RestartFolder();
@@ -233,12 +233,12 @@ void SimbodyStateEngine::reporter(SimTK::State &state_)
 //=============================================================================================//
 void SimbodyStateEngine::resizeXmlDocForSimbody(size_t input_size)
 {
-    size_t total_elements = simbody_xml_engine_.SizeOfXmlDoc();
+    size_t total_elements = simbody_xml_parser_.Size(simbody_xml_parser_.first_element_);
 
     if (total_elements <= input_size)
     {
         for (size_t i = total_elements; i != input_size; ++i)
-            simbody_xml_engine_.addElementToXmlDoc("mbbody");
+            simbody_xml_parser_.addNewElement(simbody_xml_parser_.first_element_, "mbbody");
     }
 }
 //=============================================================================================//
@@ -248,8 +248,8 @@ void SimbodyStateEngine::writeStateToXml(int ite_rst, SimTK::RungeKuttaMersonInt
     const SimTK::SimbodyMatterSubsystem &matter = getMultibodySystem().getMatterSubsystem();
     resizeXmlDocForSimbody(matter.getNumBodies());
     /** Write the simulation time to xml root element. */
-    simbody_xml_engine_.root_element_.setAttributeValue("time", SimTK::String(state.getTime()));
-    SimTK::Xml::element_iterator ele_ite = simbody_xml_engine_.root_element_.element_begin();
+    simbody_xml_parser_.setAttributeToElement(simbody_xml_parser_.first_element_, "time", state.getTime());
+    TinyXMLElement *ele_ite = simbody_xml_parser_.first_element_->FirstChildElement();
     for (SimTK::MobilizedBodyIndex mbx(0); mbx != matter.getNumBodies(); ++mbx)
     {
         const SimTK::MobilizedBody &mobod = matter.getMobilizedBody(mbx);
@@ -259,7 +259,7 @@ void SimbodyStateEngine::writeStateToXml(int ite_rst, SimTK::RungeKuttaMersonInt
         {
             Real mobod_q = mobod.getOneQ(state, SimTK::QIndex(i));
             std::string ele_name = "QIndx_" + std::to_string(i);
-            simbody_xml_engine_.setAttributeToElement(ele_ite, ele_name, mobod_q);
+            simbody_xml_parser_.setAttributeToElement(ele_ite, ele_name, mobod_q);
         }
 
         int num_u_ = mobod.getNumU(state);
@@ -267,12 +267,12 @@ void SimbodyStateEngine::writeStateToXml(int ite_rst, SimTK::RungeKuttaMersonInt
         {
             Real mobod_u = mobod.getOneU(state, SimTK::UIndex(i));
             std::string ele_name = "UIndx_" + std::to_string(i);
-            simbody_xml_engine_.setAttributeToElement(ele_ite, ele_name, mobod_u);
+            simbody_xml_parser_.setAttributeToElement(ele_ite, ele_name, mobod_u);
         }
-        ++ele_ite;
+        ele_ite = ele_ite->NextSiblingElement();
     }
     std::string filefullpath = restart_folder_ + "/simbody_rst_" + std::to_string(ite_rst) + ".xml";
-    simbody_xml_engine_.writeToXmlFile(filefullpath);
+    simbody_xml_parser_.writeToXmlFile(filefullpath);
 }
 //=============================================================================================//
 void SimbodyStateEngine::readStateFromXml(int ite_rst, SimTK::State &state)
@@ -288,20 +288,16 @@ void SimbodyStateEngine::readStateFromXml(int ite_rst, SimTK::State &state)
     else
     {
         int num_mobod = 0;
-        simbody_xml_engine_.loadXmlFile(filefullpath);
-        /** Read the simulation time from xml root element. */
-        try
+        simbody_xml_parser_.loadXmlFile(filefullpath);
+        /** Older restart files do not have the time attribute. */
+        if (simbody_xml_parser_.first_element_->Attribute("time") != nullptr)
         {
-            Real time_value = SimTK::convertStringTo<Real>(
-                simbody_xml_engine_.root_element_.getRequiredAttributeValue("time"));
+            Real time_value = 0.0;
+            simbody_xml_parser_.queryAttributeValue(simbody_xml_parser_.first_element_, "time", time_value);
             state.setTime(time_value);
         }
-        catch (const std::exception &)
-        {
-            /** For backward compatibility with older restart files without time attribute. */
-        }
-        SimTK::Xml::element_iterator ele_ite_ = simbody_xml_engine_.root_element_.element_begin();
-        for (; ele_ite_ != simbody_xml_engine_.root_element_.element_end(); ++ele_ite_)
+        TinyXMLElement *ele_ite_ = simbody_xml_parser_.first_element_->FirstChildElement();
+        for (; ele_ite_ != nullptr; ele_ite_ = ele_ite_->NextSiblingElement())
         {
             const SimTK::MobilizedBody &mobod = matter.getMobilizedBody(SimTK::MobilizedBodyIndex(num_mobod));
             int num_q_ = mobod.getNumQ(state);
@@ -311,7 +307,7 @@ void SimbodyStateEngine::readStateFromXml(int ite_rst, SimTK::State &state)
                 for (int i = 0; i < num_q_; i++)
                 {
                     std::string attr_name = "QIndx_" + std::to_string(i);
-                    simbody_xml_engine_.getRequiredAttributeValue(ele_ite_, attr_name, q_tmp_);
+                    simbody_xml_parser_.queryAttributeValue(ele_ite_, attr_name, q_tmp_);
                     mobod.setOneQ(state, SimTK::QIndex(i), q_tmp_);
                 }
             }
@@ -322,7 +318,7 @@ void SimbodyStateEngine::readStateFromXml(int ite_rst, SimTK::State &state)
                 for (int i = 0; i < num_u_; i++)
                 {
                     std::string attr_name = "UIndx_" + std::to_string(i);
-                    simbody_xml_engine_.getRequiredAttributeValue(ele_ite_, attr_name, u_tmp_);
+                    simbody_xml_parser_.queryAttributeValue(ele_ite_, attr_name, u_tmp_);
                     mobod.setOneU(state, SimTK::UIndex(i), u_tmp_);
                 }
             }

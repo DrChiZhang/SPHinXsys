@@ -30,7 +30,12 @@
 
 #include "base_data_type.h"
 
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <random>
 
 namespace SPH
@@ -152,20 +157,58 @@ inline Real harmonic_average(const Real &a, const Real &b)
     return 2.0 * a * b / (a + b);
 }
 
+/** Map 64 random bits to a uniform real in [0, 1). */
+inline Real uniformRealFromBits(std::uint64_t bits)
+{
+    constexpr int digits = std::numeric_limits<Real>::digits;
+    return std::ldexp(static_cast<Real>(bits >> (64 - digits)), -digits);
+}
+
+/** Random engine for serial use, with a fixed seed so that runs are reproducible.
+ *  Each thread has its own engine. As the assignment of loop iterations to threads varies,
+ *  per-particle random numbers in parallel loops should use hashed_rand_uniform instead. */
+inline std::mt19937_64 &randomEngine()
+{
+    static std::atomic<std::uint64_t> number_of_engines{0};
+    thread_local std::mt19937_64 engine(std::mt19937_64::default_seed + number_of_engines++);
+    return engine;
+}
+
 inline Real rand_normal(Real u, Real std)
 {
-    unsigned seed = (unsigned)std::chrono::system_clock::now().time_since_epoch().count();
-    std::default_random_engine generator(seed);
     std::normal_distribution<Real> distribution(u, std);
-    return distribution(generator);
+    return distribution(randomEngine());
 }
 
 inline Real rand_uniform(Real lower, Real upper)
 {
-    unsigned seed = (unsigned)std::chrono::system_clock::now().time_since_epoch().count();
-    std::default_random_engine generator(seed);
-    std::uniform_real_distribution<Real> distribution(lower, upper);
-    return distribution(generator);
+    return lower + (upper - lower) * uniformRealFromBits(randomEngine()());
+}
+
+/** Combine a value into a hash with the SplitMix64 finalizer. */
+inline std::uint64_t hashCombine(std::uint64_t hash, std::uint64_t value)
+{
+    hash = (hash ^ value) + 0x9e3779b97f4a7c15ULL;
+    hash = (hash ^ (hash >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    hash = (hash ^ (hash >> 27)) * 0x94d049bb133111ebULL;
+    return hash ^ (hash >> 31);
+}
+
+/** Stateless uniform random number determined only by the position and the two indexes,
+ *  hence independent of thread scheduling. The position makes the values change
+ *  when the same particle is randomized repeatedly. */
+template <int N>
+inline Real hashed_rand_uniform(Real lower, Real upper, const Eigen::Matrix<Real, N, 1> &position,
+                                std::uint64_t index, std::uint64_t component)
+{
+    std::uint64_t hash = hashCombine(index, component);
+    for (int l = 0; l != N; ++l)
+    {
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &position[l], sizeof(Real));
+        hash = hashCombine(hash, bits);
+    }
+    return lower + (upper - lower) * uniformRealFromBits(hash);
 }
 
 /** rotating axis once according to right hand rule.

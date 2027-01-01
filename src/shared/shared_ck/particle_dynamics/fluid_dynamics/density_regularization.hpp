@@ -23,6 +23,11 @@ CompressionSummation<Base, RelationType<Parameters...>>::CompressionSummation(
       sv_compression_inv_ref_(this->particles_->template registerSingleVariable<Real>(
           "InverseReferenceCompression", Real(1)))
 {
+    // The summation on a lattice, i.e. without compression, is not exactly one. As the deviation would be
+    // amplified to an artificial pressure by the square of the sound speed, it is used as reference.
+    SPHAdaptation &adaptation = this->sph_body_->getSPHAdaptation();
+    sv_compression_inv_ref_->setValue(
+        Real(1) / (adaptation.LatticeNumberDensity() * math::pow(adaptation.ReferenceSpacing(), Real(Dimensions))));
     this->particles_->template addEvolvingVariable<Real>(dv_Vol_ref_);
 }
 //=================================================================================================//
@@ -45,7 +50,7 @@ void CompressionSummation<Inner<Parameters...>>::
     InteractKernel::interact(size_t index_i, Real dt)
 {
     Real inner_sum = this->W0(index_i, zero_) * Vol_ref_[index_i];
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         inner_sum += this->W_ij(index_i, index_j) * Vol_ref_[index_j];
@@ -75,12 +80,13 @@ template <typename... Parameters>
 void CompressionSummation<Contact<Parameters...>>::
     InteractKernel::interact(size_t index_i, Real dt)
 {
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    Real contact_sum(0);
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
-        compression_sum_[index_i] +=
-            (*compression_inv_ref_) * this->W_ij(index_i, index_j) * contact_Vol_ref_[index_j];
+        contact_sum += this->W_ij(index_i, index_j) * contact_Vol_ref_[index_j];
     }
+    compression_sum_[index_i] += (*compression_inv_ref_) * contact_sum;
 }
 //=================================================================================================//
 template <class ExecutionPolicy, class EncloserType>

@@ -16,6 +16,9 @@ option(SPHINXSYS_USE_VTK "Build using VTK library for writing VTP/VTU files" OFF
 option(SPHINXSYS_USE_SYCL "Build using SYCL acceleration or not" OFF)
 option(SPHINXSYS_USE_ONEDPL "Build with One DPL for exclusive scan and particle sorting" ON)
 
+option(SPHINXSYS_USE_SIMBODY "Build with Simbody. Only necessary for chains of rigid bodies and the CPU-only cases coupled with Simbody" OFF)
+option(SPHINXSYS_DETERMINISTIC "Make CK results independent of thread scheduling and thread number" OFF)
+
 # ------ Global properties (Some cannot be set on INTERFACE targets)
 set(CMAKE_VERBOSE_MAKEFILE OFF CACHE BOOL "Enable verbose compilation commands for Makefile and Ninja" FORCE) # Extra fluff needed for Ninja: https://github.com/ninja-build/ninja/issues/900
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # Generate `compile_commands.json` file which is necessary for code completioner, static analyzer, etc
@@ -48,13 +51,15 @@ endif()
 
 # ------ Dependencies
 # ## Simbody
-find_package(Simbody CONFIG REQUIRED)
-set(Simbody_LIBS
-    $<$<BOOL:${Simbody_LIBRARIES}>:${Simbody_LIBRARIES}> # contains "SimTKcommon SimTKmath SimTKsimbody" in triplet with dynamic linking, empty otherwise
-    $<$<BOOL:${Simbody_STATIC_LIBRARIES}>:${Simbody_STATIC_LIBRARIES}> # contains "SimTKcommon_static SimTKmath_static SimTKsimbody_static" in triplet with static linking, empty otherwise
-)
-target_link_libraries(sphinxsys_core INTERFACE ${Simbody_LIBS})
-target_compile_definitions(sphinxsys_core INTERFACE _SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING) # Because of Simbody headers
+if(SPHINXSYS_USE_SIMBODY)
+    find_package(Simbody CONFIG REQUIRED)
+    set(Simbody_LIBS
+        $<$<BOOL:${Simbody_LIBRARIES}>:${Simbody_LIBRARIES}> # contains "SimTKcommon SimTKmath SimTKsimbody" in triplet with dynamic linking, empty otherwise
+        $<$<BOOL:${Simbody_STATIC_LIBRARIES}>:${Simbody_STATIC_LIBRARIES}> # contains "SimTKcommon_static SimTKmath_static SimTKsimbody_static" in triplet with static linking, empty otherwise
+    )
+    target_link_libraries(sphinxsys_core INTERFACE ${Simbody_LIBS})
+    target_compile_definitions(sphinxsys_core INTERFACE _SILENCE_CXX17_ITERATOR_BASE_CLASS_DEPRECATION_WARNING) # Because of Simbody headers
+endif()
 
 # ## Eigen
 find_package(Eigen3 CONFIG REQUIRED)
@@ -111,8 +116,9 @@ if(SPHINXSYS_USE_SYCL)
     include (CMakeForceCompiler)
     include (Platform/Windows-Clang)
     else()
-        if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
-            message(FATAL_ERROR "-- SPHinXsysSYCL is only supported with IntelLLVM compiler.")
+        # The open-source DPC++ (https://github.com/intel/llvm) is identified as Clang.
+        if(NOT CMAKE_CXX_COMPILER_ID MATCHES "^(IntelLLVM|Clang)$")
+            message(FATAL_ERROR "-- SPHinXsysSYCL is only supported with IntelLLVM or the open-source DPC++ compiler.")
         endif()
     endif()
 endif()
@@ -122,6 +128,7 @@ add_library(sphinxsys_lib INTERFACE)
 target_link_libraries(sphinxsys_lib INTERFACE sphinxsys_core) 
 target_compile_definitions(sphinxsys_lib INTERFACE SPHINXSYS_USE_SYCL=$<BOOL:${SPHINXSYS_USE_SYCL}>)
 target_compile_definitions(sphinxsys_lib INTERFACE SPHINXSYS_USE_ONEDPL=$<BOOL:${SPHINXSYS_USE_ONEDPL}>)
+target_compile_definitions(sphinxsys_lib INTERFACE SPHINXSYS_DETERMINISTIC=$<BOOL:${SPHINXSYS_DETERMINISTIC}>)
 
 if(SPHINXSYS_USE_SYCL)
     set(SPHINXSYS_USE_SYCL ON)

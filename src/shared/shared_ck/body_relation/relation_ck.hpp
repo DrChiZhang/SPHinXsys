@@ -51,6 +51,25 @@ DiscreteVariable<DataType> *Relation<SourceIdentifier, TargetIdentifier>::
 }
 //=================================================================================================//
 template <class SourceIdentifier, class TargetIdentifier>
+template <class ExecutionPolicy>
+void Relation<SourceIdentifier, TargetIdentifier>::increaseNeighborCapacity(
+    const ExecutionPolicy &ex_policy, UnsignedInt required_capacity)
+{
+    constexpr size_t lists = interleaved_neighbor_lists;
+    neighbor_capacity_ = required_capacity + SMAX(required_capacity / 8, UnsignedInt(4));
+    size_t storage_size = (size_t(offset_list_size_) + lists - 1) / lists * lists * neighbor_capacity_;
+    if (storage_size + storage_size / 4 > size_t(MaxUnsignedInt))
+    {
+        std::cout << "\n Error: the neighbor lists of relation '" << name_ << "' with "
+                  << neighbor_capacity_ << " neighbors for each particle are too large!" << std::endl;
+        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
+        exit(1);
+    }
+    dv_target_neighbor_index_->reallocateData(ex_policy, UnsignedInt(storage_size));
+    resetComputingKernelUpdated();
+}
+//=================================================================================================//
+template <class SourceIdentifier, class TargetIdentifier>
 void Relation<SourceIdentifier, TargetIdentifier>::registerComputingKernel(
     execution::Implementation<Base> *implementation)
 {
@@ -71,7 +90,8 @@ template <class ExecutionPolicy, class EncloserType>
 Relation<SourceIdentifier, TargetIdentifier>::NeighborList::NeighborList(
     const ExecutionPolicy &ex_policy, EncloserType &encloser)
     : neighbor_index_(encloser.dv_target_neighbor_index_->DelegatedData(ex_policy)),
-      particle_offset_(encloser.dv_target_particle_offset_->DelegatedData(ex_policy)) {}
+      particle_offset_(encloser.dv_target_particle_offset_->DelegatedData(ex_policy)),
+      neighbor_capacity_(encloser.NeighborCapacity()) {}
 //=================================================================================================//
 template <typename DynamicsIdentifier>
 template <typename... Args>

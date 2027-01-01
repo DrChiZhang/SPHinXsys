@@ -10,18 +10,18 @@ namespace solid_dynamics
 {
 //=================================================================================================//
 template <class DynamicsIdentifier>
-ConstraintBySimBodyCK<DynamicsIdentifier>::
-    ConstraintBySimBodyCK(DynamicsIdentifier &identifier, SimbodySystem &simbody_system)
+ConstraintByRigidBodyCK<DynamicsIdentifier>::
+    ConstraintByRigidBodyCK(DynamicsIdentifier &identifier, BaseRigidBodySystem &rigid_body_system)
     : BaseLocalDynamics<DynamicsIdentifier>(identifier),
-      simbody_system_(simbody_system), body_index_(simbody_system.getBodyIndexByName(identifier.Name())),
+      rigid_body_system_(rigid_body_system), body_index_(rigid_body_system.getBodyIndexByName(identifier.Name())),
       dv_pos_(this->particles_->template getVariableByName<Vecd>("Position")),
       dv_pos0_(this->particles_->template registerStateVariableFrom<Vecd>("InitialPosition", "Position")),
       dv_vel_(this->particles_->template getVariableByName<Vecd>("Velocity")),
       dv_n_(this->particles_->template getVariableByName<Vecd>("NormalDirection")),
       dv_n0_(this->particles_->template registerStateVariableFrom<Vecd>("InitialNormalDirection", "NormalDirection")),
       dv_acc_(this->particles_->template registerStateVariable<Vecd>("Acceleration")),
-      sv_simbody_state_(this->particles_->template addUniqueSingleVariable<SimbodyState>("SimbodyState")),
-      initial_origin_location_(simbody_system_.getInitialSimbodyOriginLocation(body_index_))
+      sv_rigid_body_state_(this->particles_->template addUniqueSingleVariable<RigidBodyState>("RigidBodyState")),
+      initial_origin_location_(rigid_body_system_.getInitialOriginLocation(body_index_))
 {
     this->particles_->template addEvolvingVariable<Vecd>("Velocity");
     this->particles_->template addEvolvingVariable<Vecd>("Acceleration");
@@ -29,14 +29,14 @@ ConstraintBySimBodyCK<DynamicsIdentifier>::
 }
 //=================================================================================================//
 template <class DynamicsIdentifier>
-void ConstraintBySimBodyCK<DynamicsIdentifier>::setupDynamics(Real dt)
+void ConstraintByRigidBodyCK<DynamicsIdentifier>::setupDynamics(Real dt)
 {
-    sv_simbody_state_->setValue(simbody_system_.getSimbodyState(initial_origin_location_, body_index_));
+    sv_rigid_body_state_->setValue(rigid_body_system_.getRigidBodyState(initial_origin_location_, body_index_));
 };
 //=================================================================================================//
 template <class DynamicsIdentifier>
 template <class ExecutionPolicy, class EncloserType>
-ConstraintBySimBodyCK<DynamicsIdentifier>::UpdateKernel::
+ConstraintByRigidBodyCK<DynamicsIdentifier>::UpdateKernel::
     UpdateKernel(const ExecutionPolicy &ex_policy, EncloserType &encloser)
     : pos_(encloser.dv_pos_->DelegatedData(ex_policy)),
       pos0_(encloser.dv_pos0_->DelegatedData(ex_policy)),
@@ -44,13 +44,13 @@ ConstraintBySimBodyCK<DynamicsIdentifier>::UpdateKernel::
       n_(encloser.dv_n_->DelegatedData(ex_policy)),
       n0_(encloser.dv_n0_->DelegatedData(ex_policy)),
       acc_(encloser.dv_acc_->DelegatedData(ex_policy)),
-      simbody_state_(encloser.sv_simbody_state_->DelegatedData(ex_policy)) {}
+      rigid_body_state_(encloser.sv_rigid_body_state_->DelegatedData(ex_policy)) {}
 //=================================================================================================//
 template <class DynamicsIdentifier>
-void ConstraintBySimBodyCK<DynamicsIdentifier>::UpdateKernel::update(size_t index_i, Real dt)
+void ConstraintByRigidBodyCK<DynamicsIdentifier>::UpdateKernel::update(size_t index_i, Real dt)
 {
     Vec3d pos, vel, acc, n;
-    simbody_state_->findStationLocationVelocityAndAccelerationInGround(
+    rigid_body_state_->findStationLocationVelocityAndAccelerationInGround(
         upgradeToVec3d(pos0_[index_i]), upgradeToVec3d(n0_[index_i]), pos, vel, acc, n);
     pos_[index_i] = degradeToVecd(pos);
     vel_[index_i] = degradeToVecd(vel);
@@ -59,28 +59,28 @@ void ConstraintBySimBodyCK<DynamicsIdentifier>::UpdateKernel::update(size_t inde
 }
 //=================================================================================================//
 template <class DynamicsIdentifier>
-TotalForceForSimBodyCK<DynamicsIdentifier>::
-    TotalForceForSimBodyCK(DynamicsIdentifier &identifier, SimbodySystem &simbody_system)
+TotalForceForRigidBodyCK<DynamicsIdentifier>::
+    TotalForceForRigidBodyCK(DynamicsIdentifier &identifier, BaseRigidBodySystem &rigid_body_system)
     : BaseLocalDynamicsReduce<ReduceSum<TorqueAndForce>, DynamicsIdentifier>(identifier),
-      simbody_system_(simbody_system), body_index_(simbody_system.getBodyIndexByName(identifier.Name())),
+      rigid_body_system_(rigid_body_system), body_index_(rigid_body_system.getBodyIndexByName(identifier.Name())),
       dv_force_(this->particles_->template registerStateVariable<Vecd>("Force")),
       dv_force_prior_(this->particles_->template getVariableByName<Vecd>("ForcePrior")),
       dv_pos_(this->particles_->template getVariableByName<Vecd>("Position")),
       sv_current_origin_location_(this->particles_->template addUniqueSingleVariable<Vec3d>(
           identifier.Name() + "OriginLocation"))
 {
-    this->quantity_name_ = "TotalForceForSimBody";
+    this->quantity_name_ = "TotalForceForRigidBody";
 }
 //=================================================================================================//
 template <class DynamicsIdentifier>
-void TotalForceForSimBodyCK<DynamicsIdentifier>::setupDynamics(Real dt)
+void TotalForceForRigidBodyCK<DynamicsIdentifier>::setupDynamics(Real dt)
 {
-    sv_current_origin_location_->setValue(simbody_system_.getSimbodyOriginLocation(body_index_));
+    sv_current_origin_location_->setValue(rigid_body_system_.getOriginLocation(body_index_));
 }
 //=================================================================================================//
 template <class DynamicsIdentifier>
 template <class ExecutionPolicy, class EncloserType>
-TotalForceForSimBodyCK<DynamicsIdentifier>::
+TotalForceForRigidBodyCK<DynamicsIdentifier>::
     ReduceKernel::ReduceKernel(const ExecutionPolicy &ex_policy, EncloserType &encloser)
     : force_(encloser.dv_force_->DelegatedData(ex_policy)),
       force_prior_(encloser.dv_force_prior_->DelegatedData(ex_policy)),
@@ -88,7 +88,7 @@ TotalForceForSimBodyCK<DynamicsIdentifier>::
       current_origin_location_(encloser.sv_current_origin_location_->DelegatedData(ex_policy)) {}
 //=================================================================================================//
 template <class DynamicsIdentifier>
-TorqueAndForce TotalForceForSimBodyCK<DynamicsIdentifier>::
+TorqueAndForce TotalForceForRigidBodyCK<DynamicsIdentifier>::
     ReduceKernel::reduce(size_t index_i, Real dt)
 {
     Vecd force = force_[index_i] + force_prior_[index_i];

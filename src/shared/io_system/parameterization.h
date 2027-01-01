@@ -31,7 +31,7 @@
 #define SPHINXSYS_PARAMETERIZATION_H
 
 #include "data_type.h"
-#include "xml_engine.h"
+#include "xml_parser.h"
 
 #include <string>
 
@@ -44,7 +44,7 @@ namespace SPH
 class ParameterizationIO
 {
   public:
-    XmlEngine xml_parameters_;
+    XmlParser xml_parameters_;
     std::string filefullpath_;
 
     explicit ParameterizationIO(const std::string &input_path);
@@ -68,17 +68,17 @@ class BaseParameterization : public BaseClassType
     ~BaseParameterization() {};
 
   protected:
-    XmlEngine &xml_parameters_;
+    XmlParser &xml_parameters_;
     std::string filefullpath_;
 
     template <typename VariableType>
     void getAParameter(const std::string &element_name, const std::string &variable_name, VariableType &variable_addrs)
     {
-        SimTK::Xml::element_iterator ele_ite =
-            xml_parameters_.root_element_.element_begin(element_name);
-        if (ele_ite != xml_parameters_.root_element_.element_end())
+        TinyXMLElement *ele_ite =
+            xml_parameters_.first_element_->FirstChildElement(element_name.c_str());
+        if (ele_ite != nullptr)
         {
-            xml_parameters_.getRequiredAttributeValue(ele_ite, variable_name, variable_addrs);
+            xml_parameters_.queryAttributeValue(ele_ite, variable_name, variable_addrs);
         }
         else
         {
@@ -91,12 +91,12 @@ class BaseParameterization : public BaseClassType
     template <typename VariableType>
     void setAParameter(const std::string &element_name, const std::string &variable_name, VariableType &variable_addrs)
     {
-        SimTK::Xml::element_iterator ele_ite =
-            xml_parameters_.root_element_.element_begin(element_name);
-        if (ele_ite == xml_parameters_.root_element_.element_end())
+        TinyXMLElement *ele_ite =
+            xml_parameters_.first_element_->FirstChildElement(element_name.c_str());
+        if (ele_ite == nullptr)
         {
-            xml_parameters_.addElementToXmlDoc(element_name);
-            ele_ite = xml_parameters_.root_element_.element_begin(element_name);
+            xml_parameters_.addNewElement(xml_parameters_.first_element_, element_name);
+            ele_ite = xml_parameters_.first_element_->FirstChildElement(element_name.c_str());
         }
         xml_parameters_.setAttributeToElement(ele_ite, variable_name, variable_addrs);
     };

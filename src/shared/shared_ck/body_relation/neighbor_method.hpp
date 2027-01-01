@@ -11,7 +11,7 @@ namespace SPH
 template <class ExecutionPolicy, class EncloserType>
 Neighbor<Base>::SmoothingKernel::SmoothingKernel(
     const ExecutionPolicy &ex_policy, EncloserType &encloser)
-    : KernelTabulatedCK(*encloser.base_kernel_),
+    : KernelFunctionCK(*encloser.base_kernel_),
       src_pos_(encloser.dv_src_pos_->DelegatedData(ex_policy)),
       tar_pos_(encloser.dv_tar_pos_->DelegatedData(ex_policy)) {}
 //=================================================================================================//
@@ -90,7 +90,7 @@ inline Vecd Neighbor<SPHAdaptation, SPHAdaptation>::SmoothingKernel::
     nablaW_ij(UnsignedInt i, UnsignedInt j) const
 {
     Vecd disp = vec_r_ij(i, j);
-    return dW(disp) * disp.normalized();
+    return dW(disp) * unitVector(disp);
 }
 //=================================================================================================//
 inline Real Neighbor<SPHAdaptation, SPHAdaptation>::SmoothingKernel::
@@ -193,7 +193,7 @@ inline Vecd Neighbor<SourceAdaptationType, TargetAdaptationType>::
     if constexpr (!std::is_base_of_v<AnisotropicAdaptation, SourceAdaptationType> &&
                   !std::is_base_of_v<AnisotropicAdaptation, TargetAdaptationType>)
     {
-        return dW(disp, invSmoothingLength(i, j)) * disp.normalized();
+        return dW(disp, invSmoothingLength(i, j)) * unitVector(disp);
     }
     else
     {
@@ -201,10 +201,10 @@ inline Vecd Neighbor<SourceAdaptationType, TargetAdaptationType>::
             i, j, disp, src_h_ratio_, tar_h_ratio_,
             [&](const Vecd &disp_transform, Real inv_h, auto &src_h_ratio)->Vecd
             { return src_h_ratio.KernelTransform(i) * dW(disp_transform, inv_h) *
-                     src_h_ratio_.GradientTransform(i) * disp_transform.normalized(); },
+                     src_h_ratio_.GradientTransform(i) * unitVector(disp_transform); },
             [&](const Vecd &disp_transform, Real inv_h, auto &tar_h_ratio)->Vecd
             { return tar_h_ratio.KernelTransform(j) * dW(disp_transform, inv_h) *
-                     tar_h_ratio_.GradientTransform(j) * disp_transform.normalized(); });
+                     tar_h_ratio_.GradientTransform(j) * unitVector(disp_transform); });
     }
 }
 //=================================================================================================//
@@ -241,7 +241,7 @@ Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W0(UnsignedInt i, const Vec2d &zero) const
 {
     Real inv_h_i = src_h_ratio_(i) * src_inv_h_ref_;
-    return src_h_ratio_.KernelTransform(i) * BaseKernel::W02D(math::pow(inv_h_i, Real(2)));
+    return src_h_ratio_.KernelTransform(i) * BaseKernel::W02D(inv_h_i * inv_h_i);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
@@ -249,49 +249,49 @@ Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W0(UnsignedInt i, const Vec3d &zero) const
 {
     Real inv_h_i = src_h_ratio_(i) * src_inv_h_ref_;
-    return src_h_ratio_.KernelTransform(i) * BaseKernel::W03D(math::pow(inv_h_i, Real(3)));
+    return src_h_ratio_.KernelTransform(i) * BaseKernel::W03D(inv_h_i * inv_h_i * inv_h_i);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W(const Vec2d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::W2D(math::pow(inv_h, Real(2)), disp_transform.norm() * inv_h);
+    return BaseKernel::W2D(inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     W(const Vec3d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::W3D(math::pow(inv_h, Real(3)), disp_transform.norm() * inv_h);
+    return BaseKernel::W3D(inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     dW(const Vec2d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::dW2D(math::pow(inv_h, Real(3)), disp_transform.norm() * inv_h);
+    return BaseKernel::dW2D(inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     dW(const Vec3d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::dW3D(math::pow(inv_h, Real(4)), disp_transform.norm() * inv_h);
+    return BaseKernel::dW3D(inv_h * inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     d2W(const Vec2d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::d2W2D(math::pow(inv_h, Real(4)), disp_transform.norm() * inv_h);
+    return BaseKernel::d2W2D(inv_h * inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>
 Real Neighbor<SourceAdaptationType, TargetAdaptationType>::SmoothingKernel::
     d2W(const Vec3d &disp_transform, Real inv_h) const
 {
-    return BaseKernel::d2W3D(math::pow(inv_h, Real(5)), disp_transform.norm() * inv_h);
+    return BaseKernel::d2W3D(inv_h * inv_h * inv_h * inv_h * inv_h, disp_transform.norm() * inv_h);
 }
 //=================================================================================================//
 template <class SourceAdaptationType, class TargetAdaptationType>

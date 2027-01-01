@@ -60,7 +60,7 @@ void DistanceFromWallCK<Contact<WithInitialization, Parameters...>>::
     Real total_weight = TinyReal;
     bool is_near_wall = false;
     UnsignedInt count_neighbor = 0;
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd vec_r_ij = this->vec_r_ij(index_i, index_j);

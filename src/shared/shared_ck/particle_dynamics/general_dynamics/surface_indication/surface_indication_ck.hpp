@@ -53,7 +53,7 @@ void FreeSurfaceIndicationCK<Inner<WithUpdate, Parameters...>>::InteractKernel::
     interact(size_t index_i, Real dt)
 {
     Real pos_div = 0.0;
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real r_ij = this->vec_r_ij(index_i, index_j).norm();
@@ -73,7 +73,7 @@ bool FreeSurfaceIndicationCK<Inner<WithUpdate, Parameters...>>::InteractKernel::
     isNearPreviousFreeSurface(size_t index_i)
 {
     bool is_near_previous_surface = false;
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         const UnsignedInt index_j = this->neighbor_index_[n];
         if (this->previous_surface_indicator_[index_j] == 1)
@@ -109,7 +109,7 @@ bool FreeSurfaceIndicationCK<Inner<WithUpdate, Parameters...>>::UpdateKernel::
     isVeryNearFreeSurface(size_t index_i)
 {
     bool is_very_near_surface = false;
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         const UnsignedInt index_j = this->neighbor_index_[n];
         Real r_ij = this->vec_r_ij(index_i, index_j).norm();
@@ -142,7 +142,7 @@ void FreeSurfaceIndicationCK<Contact<Parameters...>>::InteractKernel::
     interact(size_t index_i, Real dt)
 {
     Real pos_div = 0.0;
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real r_ij = this->vec_r_ij(index_i, index_j).norm();
@@ -169,7 +169,7 @@ void IsolationFactor<Inner<Parameters...>>::InteractKernel::
     interact(size_t index_i, Real dt)
 {
     Real pos_div = 0.0;
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real r_ij = this->vec_r_ij(index_i, index_j).norm();

@@ -65,6 +65,7 @@ class UpdateCellLinkedList<ExecutionPolicy, DynamicsIdentifier>
         void clearAllLists(UnsignedInt index_i);
         void incrementCellSize(UnsignedInt index_i);
         void updateCellList(UnsignedInt index_i);
+        void sortCellList(UnsignedInt cell_index);
 
       protected:
         CellLinkedListMesh cell_linked_list_mesh_;

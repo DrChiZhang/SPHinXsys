@@ -60,6 +60,10 @@ class RiemannSolver<Base, FluidI, FluidJ>
         template <typename T>
         T AverageP(UnsignedInt i, UnsignedInt j, const T &p_i, const T &p_j) const;
         Vecd AverageV(UnsignedInt i, UnsignedInt j, const Vecd &vel_i, const Vecd &vel_j) const;
+        /** Weights of the two particles in AverageP: P = WeightP_i * p_i + WeightP_j * p_j.
+         * As AverageV has the opposite ones, vel_i - AverageV = WeightP_i * (vel_i - vel_j). */
+        Real WeightP_i(UnsignedInt i, UnsignedInt j) const { return this->InvImpedanceSum(i, j) * this->Impedance_j(j); };
+        Real WeightP_j(UnsignedInt i, UnsignedInt j) const { return this->InvImpedanceSum(i, j) * this->Impedance_i(i); };
     };
 
   protected:

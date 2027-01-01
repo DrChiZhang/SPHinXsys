@@ -204,8 +204,13 @@ Eigen::Matrix<Real, N, M> tensorProduct(const Eigen::Matrix<Real, N, O> &value1,
 template <typename MatrixType>
 MatrixType inverseTikhonov(const MatrixType &input, Real epsilon)
 {
-    MatrixType input_t = input.transpose();
-    return (input_t * input + epsilon * MatrixType::Identity()).inverse() * input_t;
+    // The squared matrix of a nearly singular input can not be inverted in single precision,
+    // where the small regularization is rounded off and not-a-number may be obtained.
+    using DoubleMatrix = Eigen::Matrix<double, MatrixType::RowsAtCompileTime, MatrixType::ColsAtCompileTime>;
+    DoubleMatrix matrix = input.template cast<double>();
+    DoubleMatrix matrix_t = matrix.transpose();
+    DoubleMatrix inverse = (matrix_t * matrix + double(epsilon) * DoubleMatrix::Identity()).inverse() * matrix_t;
+    return inverse.template cast<typename MatrixType::Scalar>();
 };
 
 inline Mat2d RotationMatrix(const Vec2d &from, const Vec2d &to)

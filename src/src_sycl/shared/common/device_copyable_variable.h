@@ -29,20 +29,9 @@
 #define DEVICE_COPYABLE_VARIABLE_H
 
 #include "data_type.h"
-#include "simtk_wrapper.h"
 
 namespace sycl
 {
-template <>
-struct is_device_copyable<SPH::SimTKVec3> : std::true_type
-{
-};
-
-template <>
-struct is_device_copyable<SimTK::Vec<2, SPH::SimTKVec3>> : std::true_type
-{
-};
-
 template <int N, int M>
 struct is_device_copyable<Eigen::Matrix<SPH::Real, N, M>> : std::true_type
 {

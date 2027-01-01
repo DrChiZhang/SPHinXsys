@@ -27,24 +27,16 @@ void MeshData::load(std::string file_name, Real scale)
 {
     IOEnvironment &io_env = IO::getEnvironment();
     std::string file_path_name = io_env.InputFolder() + "/" + file_name;
-    SimTK::PolygonalMesh inner_mesh;
-    inner_mesh.loadStlFile(file_path_name);
-    inner_mesh.scaleMesh(scale);
-    stl_mesh.vertices.reserve(inner_mesh.getNumVertices());
-    for (int i = 0; i < inner_mesh.getNumVertices(); i++)
-    {
-        const auto &p = inner_mesh.getVertexPosition(i);
-        stl_mesh.vertices.push_back({Real(p[0]), Real(p[1]), Real(p[2])});
-    }
+    std::vector<float> coords, normals;
+    std::vector<size_t> tris, solids;
+    stl_reader::ReadStlFile(file_path_name.c_str(), coords, normals, tris, solids);
+    stl_mesh.vertices.reserve(coords.size() / 3);
+    for (size_t i = 0; i < coords.size(); i += 3)
+        stl_mesh.vertices.push_back({coords[i] * scale, coords[i + 1] * scale, coords[i + 2] * scale});
 
-    stl_mesh.faces.reserve(inner_mesh.getNumFaces());
-    for (int i = 0; i < inner_mesh.getNumFaces(); i++)
-    {
-        auto f1 = inner_mesh.getFaceVertex(i, 0);
-        auto f2 = inner_mesh.getFaceVertex(i, 1);
-        auto f3 = inner_mesh.getFaceVertex(i, 2);
-        stl_mesh.faces.push_back({f1, f2, f3});
-    }
+    stl_mesh.faces.reserve(tris.size() / 3);
+    for (size_t i = 0; i < tris.size(); i += 3)
+        stl_mesh.faces.push_back({int(tris[i]), int(tris[i + 1]), int(tris[i + 2])});
 }
 
 void MeshData::initialize()

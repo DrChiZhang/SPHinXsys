@@ -29,7 +29,7 @@
 #ifndef NEIGHBOR_METHOD_H
 #define NEIGHBOR_METHOD_H
 
-#include "kernel_tabulated_ck.h"
+#include "kernel_function_ck.h"
 #include "sphinxsys_variable.h"
 
 namespace SPH
@@ -41,6 +41,18 @@ class AnisotropicAdaptation;
 template <typename...>
 class Neighbor;
 
+/** Unit vector along a displacement, or zero for a zero displacement.
+ * In device computing, a single reciprocal square root is used instead of a division for each component. */
+inline Vecd unitVector(const Vecd &displacement)
+{
+#if SPHINXSYS_USE_SYCL
+    const Real squared_norm = displacement.squaredNorm();
+    return displacement * (squared_norm > Real(0) ? sycl::rsqrt(squared_norm) : Real(0));
+#else
+    return displacement.normalized();
+#endif // SPHINXSYS_USE_SYCL
+}
+
 template <>
 class Neighbor<Base>
 {
@@ -50,7 +62,7 @@ class Neighbor<Base>
     Neighbor(SharedPtr<Kernel> base_kernel);
     virtual ~Neighbor() {};
 
-    class SmoothingKernel : public KernelTabulatedCK
+    class SmoothingKernel : public KernelFunctionCK
     {
       public:
         template <class ExecutionPolicy, class EncloserType>
@@ -58,7 +70,7 @@ class Neighbor<Base>
         SmoothingKernel(Neighbor<Base> &encloser);
 
         inline Vecd vec_r_ij(UnsignedInt i, UnsignedInt j) const { return src_pos_[i] - tar_pos_[j]; };
-        inline Vecd e_ij(UnsignedInt i, UnsignedInt j) const { return vec_r_ij(i, j).normalized(); };
+        inline Vecd e_ij(UnsignedInt i, UnsignedInt j) const { return unitVector(vec_r_ij(i, j)); };
 
       protected:
         Vecd *src_pos_, *tar_pos_;
@@ -85,6 +97,8 @@ class Neighbor<SPHAdaptation, SPHAdaptation> : public Neighbor<Base>
     using BaseKernel = Neighbor<Base>::SmoothingKernel;
 
   public:
+    /** Two particles are always neighbors of each other. */
+    static constexpr bool is_symmetric = true;
     template <typename SourceIdentifier, typename TargetIdentifier>
     Neighbor(SourceIdentifier &source_identifier, TargetIdentifier &target_identifier,
              DiscreteVariable<Vecd> *dv_src_pos, DiscreteVariable<Vecd> *dv_tar_pos);
@@ -157,6 +171,8 @@ class Neighbor<SourceAdaptationType, TargetAdaptationType> : public Neighbor<Bas
     using TargetSmoothingLengthRatio = typename TargetAdaptationType::SmoothingLengthRatioType;
 
   public:
+    /** The cutoff radius is different for each particle. */
+    static constexpr bool is_symmetric = false;
     template <typename SourceIdentifier, typename TargetIdentifier>
     Neighbor(SourceIdentifier &source_identifier, TargetIdentifier &target_identifier,
              DiscreteVariable<Vecd> *dv_src_pos, DiscreteVariable<Vecd> *dv_tar_pos);

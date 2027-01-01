@@ -12,7 +12,7 @@ Neighbor<Base>::Neighbor(SharedPtr<Kernel> base_kernel)
     : base_kernel_(base_kernel), dv_src_pos_(nullptr), dv_tar_pos_(nullptr) {}
 //=================================================================================================//
 Neighbor<Base>::SmoothingKernel::SmoothingKernel(Neighbor<Base> &encloser)
-    : KernelTabulatedCK(*encloser.base_kernel_), src_pos_(nullptr), tar_pos_(nullptr) {}
+    : KernelFunctionCK(*encloser.base_kernel_), src_pos_(nullptr), tar_pos_(nullptr) {}
 //=================================================================================================//
 Neighbor<SPHAdaptation, SPHAdaptation>::Neighbor(
     SharedPtr<Kernel> base_kernel, Real h, Real search_increment)

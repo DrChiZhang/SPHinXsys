@@ -16,57 +16,18 @@
 namespace SPH
 {
 //=================================================================================================//
-SolidBodyPartForSimbodyCK::
-    SolidBodyPartForSimbodyCK(SPHBody &body, Shape &body_part_shape)
-    : BodyRegionByParticle(body, body_part_shape),
-      min_spacing_sqr_(pow(body.getSPHAdaptation().MinimumSpacing(), 2)),
-      total_mass_(0), initial_mass_center_(ZeroData<Vec3d>::value),
-      inertia_moments_(ZeroData<Vec3d>::value), inertia_products_(ZeroData<Vec3d>::value),
-      rho0_(DynamicCast<Solid>(this, body.getMatterMaterial()).ReferenceDensity()),
-      Vol_(base_particles_.getVariableDataByName<Real>("VolumetricMeasure")),
-      pos_(base_particles_.getVariableDataByName<Vecd>("Position"))
+RigidBodyState getStateFromSimbody(
+    const Vec3d &initial_origin_location, const SimTK::MobilizedBody &mobod, const SimTK::State &state)
 {
-    Real body_part_volume(0);
-    Vec3d mass_moment = Vec3d::Zero();
-    for (size_t i = 0; i < body_part_particles_.size(); ++i)
-    {
-        size_t index_i = body_part_particles_[i];
-        Vec3d particle_position = upgradeToVec3d(pos_[index_i]);
-        Real particle_volume = Vol_[index_i];
-
-        mass_moment += particle_volume * particle_position;
-        body_part_volume += particle_volume;
-    }
-    initial_mass_center_ = mass_moment / body_part_volume;
-    total_mass_ = rho0_ * body_part_volume;
-
-    // computing unit inertia
-    Vec3d total_inertia_moments = Vec3d::Zero();
-    Vec3d total_inertia_products = Vec3d::Zero();
-    for (size_t i = 0; i < body_part_particles_.size(); ++i)
-    {
-        size_t index_i = body_part_particles_[i];
-        Vec3d particle_position = upgradeToVec3d(pos_[index_i]);
-        Real particle_volume = Vol_[index_i];
-
-        Vec3d displacement = particle_position - mass_moment;
-
-        total_inertia_moments[0] +=
-            particle_volume * (displacement[1] * displacement[1] + displacement[2] * displacement[2]);
-        total_inertia_moments[1] +=
-            particle_volume * (displacement[0] * displacement[0] + displacement[2] * displacement[2]);
-        total_inertia_moments[2] +=
-            particle_volume * (displacement[0] * displacement[0] + displacement[1] * displacement[1]);
-        total_inertia_products[0] -= particle_volume * displacement[0] * displacement[1];
-        total_inertia_products[1] -= particle_volume * displacement[0] * displacement[2];
-        total_inertia_products[2] -= particle_volume * displacement[1] * displacement[2];
-    }
-    inertia_moments_ = total_inertia_moments / body_part_volume;
-    inertia_products_ = total_inertia_products / body_part_volume;
-    if constexpr (Dimensions == 2)
-    {
-        inertia_moments_[2] -= min_spacing_sqr_ / 6.0; // assume a small thickness
-    }
+    RigidBodyState result;
+    result.initial_origin_location_ = initial_origin_location;
+    result.origin_location_ = SimTKToEigen(mobod.getBodyOriginLocation(state));
+    result.origin_velocity_ = SimTKToEigen(mobod.getBodyOriginVelocity(state));
+    result.origin_acceleration_ = SimTKToEigen(mobod.getBodyOriginAcceleration(state));
+    result.angular_velocity_ = SimTKToEigen(mobod.getBodyAngularVelocity(state));
+    result.angular_acceleration_ = SimTKToEigen(mobod.getBodyAngularAcceleration(state));
+    result.rotation_ = SimTKToEigen(mobod.getBodyRotation(state));
+    return result;
 }
 //=================================================================================================//
 class SimbodySystem::Impl
@@ -222,34 +183,6 @@ SimTK::MobilizedBody &SimbodySystem::Impl::getMobilizedBody(UnsignedInt body_ind
     throw std::runtime_error("Error: Mobilized body index out of range!");
 }
 //=================================================================================================//
-SimbodyState::SimbodyState()
-    : initial_origin_location_(Vec3d::Zero()), origin_location_(Vec3d::Zero()),
-      origin_velocity_(Vec3d::Zero()), origin_acceleration_(Vec3d::Zero()),
-      angular_velocity_(Vec3d::Zero()), angular_acceleration_(Vec3d::Zero()),
-      rotation_(Mat3d::Identity()) {}
-//=================================================================================================//
-SimbodyState::SimbodyState(
-    const Vec3d &initial_origin_location, SimTK::MobilizedBody &mobod, const SimTK::State &state)
-    : initial_origin_location_(initial_origin_location),
-      origin_location_(SimTKToEigen(mobod.getBodyOriginLocation(state))),
-      origin_velocity_(SimTKToEigen(mobod.getBodyOriginVelocity(state))),
-      origin_acceleration_(SimTKToEigen(mobod.getBodyOriginAcceleration(state))),
-      angular_velocity_(SimTKToEigen(mobod.getBodyAngularVelocity(state))),
-      angular_acceleration_(SimTKToEigen(mobod.getBodyAngularAcceleration(state))),
-      rotation_(SimTKToEigen(mobod.getBodyRotation(state))) {}
-//=================================================================================================//
-void SimbodyState::printSimbodyState()
-{
-    std::cout << "initial_origin_location_: " << initial_origin_location_.transpose() << std::endl;
-    std::cout << "origin_location_: " << origin_location_.transpose() << std::endl;
-    std::cout << "origin_velocity_: " << origin_velocity_.transpose() << std::endl;
-    std::cout << "origin_acceleration_: " << origin_acceleration_.transpose() << std::endl;
-    std::cout << "angular_velocity_: " << angular_velocity_.transpose() << std::endl;
-    std::cout << "angular_acceleration_: " << angular_acceleration_.transpose() << std::endl;
-    std::cout << "rotation_: \n"
-              << rotation_ << std::endl;
-}
-//=================================================================================================//
 SimbodySystem::SimbodySystem() : impl_(std::make_unique<Impl>()) {}
 //=================================================================================================//
 SimbodySystem::~SimbodySystem() = default;
@@ -272,7 +205,7 @@ std::string SimbodySystem::createRigidBody(SolidBodyPartForSimbodyCK &simbody_pa
     std::string part_name = simbody_part.Name();
     config_manager_.addEntity<SolidBodyPartForSimbodyCK>(part_name, &simbody_part);
     SimTK::MassProperties mass_properties(
-        simbody_part.getTotalMass(), EigenToSimTK(simbody_part.getInitialMassCenter()),
+        simbody_part.getTotalMass(), SimTK::Vec3(0), // the body frame is located at the mass center
         SimTK::UnitInertia(EigenToSimTK(simbody_part.getInertiaMoments()),
                            EigenToSimTK(simbody_part.getInertiaProducts())));
     impl_->createRigidBody(part_name, mass_properties);
@@ -305,6 +238,13 @@ SimTK::MobilizedBody &SimbodySystem::createMobilizedBody(
         auto &mobilized_body = impl_->createMobilizedBody<SimTK::MobilizedBody::Pin>(
             body_name, parent_mobod, SimTK::Transform(initial_mass_center), SimTK::Transform());
         config_manager_.addEntity<SimTK::MobilizedBody::Pin>(body_name, &mobilized_body);
+        return mobilized_body;
+    }
+    else if (mobilizer_type == "Free")
+    {
+        auto &mobilized_body = impl_->createMobilizedBody<SimTK::MobilizedBody::Free>(
+            body_name, parent_mobod, SimTK::Transform(initial_mass_center), SimTK::Transform());
+        config_manager_.addEntity<SimTK::MobilizedBody::Free>(body_name, &mobilized_body);
         return mobilized_body;
     }
     else
@@ -356,14 +296,14 @@ void SimbodySystem::initializeStateForIntegrator(Real accuracy, bool allow_inter
     integ.setAllowInterpolation(allow_interpolation);
 }
 //=================================================================================================//
-SimbodyState SimbodySystem::getSimbodyState(
+RigidBodyState SimbodySystem::getRigidBodyState(
     const Vec3d &initial_origin_location, UnsignedInt body_index)
 {
     auto &MBsystem = impl_->getMultibodySystem();
     const SimTK::State &state = impl_->getSimbodyIntegrator().getState();
     MBsystem.realize(state);
     auto &mobilized_body = impl_->getMobilizedBody(body_index);
-    return SimbodyState(initial_origin_location, mobilized_body, state);
+    return getStateFromSimbody(initial_origin_location, mobilized_body, state);
 }
 //=================================================================================================//
 UnsignedInt SimbodySystem::getBodyIndexByName(const std::string &body_name)
@@ -371,14 +311,14 @@ UnsignedInt SimbodySystem::getBodyIndexByName(const std::string &body_name)
     return impl_->getBodyIndexByName(body_name);
 }
 //=================================================================================================//
-Vec3d SimbodySystem::getSimbodyOriginLocation(UnsignedInt body_index)
+Vec3d SimbodySystem::getOriginLocation(UnsignedInt body_index)
 {
     const SimTK::State &state = impl_->getSimbodyIntegrator().getState();
     auto &mobilized_body = impl_->getMobilizedBody(body_index);
     return SimTKToEigen(mobilized_body.getBodyOriginLocation(state));
 }
 //=================================================================================================//
-Vec3d SimbodySystem::getInitialSimbodyOriginLocation(UnsignedInt body_index)
+Vec3d SimbodySystem::getInitialOriginLocation(UnsignedInt body_index)
 {
     auto &MBsystem = impl_->getMultibodySystem();
     const SimTK::State &state = MBsystem.getDefaultState();
@@ -387,18 +327,18 @@ Vec3d SimbodySystem::getInitialSimbodyOriginLocation(UnsignedInt body_index)
     return SimTKToEigen(mobilized_body.getBodyOriginLocation(state));
 }
 //=================================================================================================//
-Real SimbodySystem::getSimbodySystemTime()
+Real SimbodySystem::getSystemTime()
 {
     return impl_->getSimbodyIntegrator().getState().getTime();
 }
 //=================================================================================================//
-void SimbodySystem::stepSimbodySystemTo(Real time)
+void SimbodySystem::stepTo(Real time)
 {
     auto &integ = impl_->getSimbodyIntegrator();
     integ.stepTo(time);
 }
 //=================================================================================================//
-void SimbodySystem::stepSimbodySystemBy(Real dt)
+void SimbodySystem::stepBy(Real dt)
 {
     auto &integ = impl_->getSimbodyIntegrator();
     integ.stepBy(dt);
@@ -424,8 +364,15 @@ void SimbodySystem::checkInitialSimbodyState()
         SimTK::State state = integ.getState(); // copy to allow cache invalidation
         MBsystem.realize(state);
         Vec3d initial_origin_location = SimTKToEigen(mobilized_body.getBodyOriginLocation(state));
-        SimbodyState test_simbody_state(initial_origin_location, mobilized_body, state);
-        test_simbody_state.printSimbodyState();
+        RigidBodyState body_state = getStateFromSimbody(initial_origin_location, mobilized_body, state);
+        std::cout << "initial_origin_location_: " << body_state.initial_origin_location_.transpose() << std::endl;
+        std::cout << "origin_location_: " << body_state.origin_location_.transpose() << std::endl;
+        std::cout << "origin_velocity_: " << body_state.origin_velocity_.transpose() << std::endl;
+        std::cout << "origin_acceleration_: " << body_state.origin_acceleration_.transpose() << std::endl;
+        std::cout << "angular_velocity_: " << body_state.angular_velocity_.transpose() << std::endl;
+        std::cout << "angular_acceleration_: " << body_state.angular_acceleration_.transpose() << std::endl;
+        std::cout << "rotation_: \n"
+                  << body_state.rotation_ << std::endl;
     }
 }
 //=================================================================================================//

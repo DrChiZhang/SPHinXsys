@@ -40,7 +40,7 @@ void StressDiffusionCK<Inner<Parameters...>>::
     Real density = constitute_.getDensity();
     Mat3d diffusion_stress_rate = Mat3d::Zero();
     Mat3d diffusion_stress = Mat3d::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real r_ij = this->vec_r_ij(index_i, index_j).norm();

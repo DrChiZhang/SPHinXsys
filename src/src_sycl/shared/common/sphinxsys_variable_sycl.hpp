@@ -8,19 +8,28 @@ namespace SPH
 {
 //=================================================================================================//
 template <typename DataType>
-DeviceSharedSingleVariable<DataType>::
-    DeviceSharedSingleVariable(SingleVariable<DataType> *host_variable)
-    : Quantity(host_variable->Name()),
-      device_shared_data_(allocateDeviceShared<DataType>(1))
+DeviceOnlySingleVariable<DataType>::DeviceOnlySingleVariable(const std::string &name, const DataType &value)
+    : Quantity(name), device_only_data_(allocateDeviceOnly<DataType>(1))
 {
-    copyToDevice(host_variable->Data(), device_shared_data_, 1);
-    host_variable->setDelegateData(device_shared_data_);
+    copyToDevice(&value, device_only_data_, 1);
 }
 //=================================================================================================//
 template <typename DataType>
-DeviceSharedSingleVariable<DataType>::~DeviceSharedSingleVariable()
+DeviceOnlySingleVariable<DataType>::~DeviceOnlySingleVariable()
 {
-    freeDeviceData(device_shared_data_);
+    freeDeviceData(device_only_data_);
+}
+//=================================================================================================//
+template <typename DataType>
+void DeviceOnlySingleVariable<DataType>::setValue(const DataType &value)
+{
+    setDeviceValue(value, device_only_data_);
+}
+//=================================================================================================//
+template <typename DataType>
+void DeviceOnlySingleVariable<DataType>::getValue(DataType &value)
+{
+    copyFromDevice(&value, device_only_data_, 1);
 }
 //=================================================================================================//
 template <typename DataType>

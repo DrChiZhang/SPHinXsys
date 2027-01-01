@@ -31,6 +31,7 @@
 #define SPHINXSYS_VARIABLE_H
 
 #include "base_data_type_package.h"
+#include "device_writable.h"
 #include "execution_policy.h"
 #include "ownership.h"
 
@@ -117,41 +118,67 @@ class Quantity
     Real scaling_ref_ = Real(1);
 };
 
+/** The copy of a single variable in the device memory. */
 template <typename DataType>
-class DeviceSharedSingleVariable : public Quantity
+class DeviceOnlySingleVariable : public Quantity
 {
   public:
-    DeviceSharedSingleVariable(SingleVariable<DataType> *host_variable);
-    ~DeviceSharedSingleVariable();
+    explicit DeviceOnlySingleVariable(const std::string &name, const DataType &value);
+    virtual ~DeviceOnlySingleVariable();
+    DataType *DeviceOnlyData() { return device_only_data_; };
+    /** All kernels launched before still use the old value. */
+    virtual void setValue(const DataType &value);
+    /** Wait for the kernels launched before. */
+    virtual void getValue(DataType &value);
 
   protected:
-    DataType *device_shared_data_;
+    DataType *device_only_data_;
 };
 
+/** The value is kept on the host, and also on the device if it is used there.
+ * The two copies are synchronized when necessary. */
 template <typename DataType>
-class SingleVariable : public Quantity
+class SingleVariable : public Quantity, public DeviceWritable
 {
-    UniquePtrKeeper<Quantity> device_shared_singular_variable_keeper_;
+    UniquePtr<DeviceOnlySingleVariable<DataType>> device_only_variable_;
 
   public:
     SingleVariable(const std::string &name, const DataType &value)
-        : Quantity(name), data_(new DataType(value)), delegated_(data_) {};
+        : Quantity(name), data_(new DataType(value)) {};
 
     template <typename... Args>
     SingleVariable(const std::string &name, Args &&...args)
-        : Quantity(name), data_(new DataType(std::forward<Args>(args)...)),
-          delegated_(data_){};
+        : Quantity(name), data_(new DataType(std::forward<Args>(args)...)){};
 
     ~SingleVariable() { delete data_; };
 
-    DataType *Data() { return delegated_; };
-    void setValue(const DataType &value) { *delegated_ = value; };
-    DataType getValue() const { return *delegated_; };
-    DataType getValueWithScalingRef() const { return *delegated_ * scaling_ref_; };
-    void incrementValue(const DataType &value) { *delegated_ += value; };
+    /** Host data. Note that setValue() is required for changing the value used on the device. */
+    DataType *Data()
+    {
+        synchronizeWithDevice();
+        return data_;
+    };
+
+    void setValue(const DataType &value)
+    {
+        *data_ = value;
+        setSynchronized();
+        if (device_only_variable_)
+        {
+            device_only_variable_->setValue(value);
+        }
+    };
+
+    DataType getValue() const
+    {
+        synchronizeWithDevice();
+        return *data_;
+    };
+    DataType getValueWithScalingRef() const { return getValue() * scaling_ref_; };
+    void incrementValue(const DataType &value) { setValue(getValue() + value); };
 
     template <class ExecutionPolicy>
-    DataType *DelegatedData(const ExecutionPolicy &ex_policy) { return delegated_; };
+    DataType *DelegatedData(const ExecutionPolicy &ex_policy) { return Data(); };
 
     template <class PolicyType>
     DataType *DelegatedData(const DeviceExecution<PolicyType> &ex_policy)
@@ -161,20 +188,25 @@ class SingleVariable : public Quantity
 
   protected:
     DataType *data_;
-    DataType *delegated_;
-    friend class DeviceSharedSingleVariable<DataType>;
 
     DataType *DelegatedOnDevice()
     {
-        if (!isDataDelegated())
+        if (!device_only_variable_)
         {
-            device_shared_singular_variable_keeper_
-                .createPtr<DeviceSharedSingleVariable<DataType>>(this);
+            device_only_variable_ = makeUnique<DeviceOnlySingleVariable<DataType>>(this->name_, *data_);
         }
-        return delegated_;
+        DeviceWritableRecord::add(this);
+        return device_only_variable_->DeviceOnlyData();
     };
-    bool isDataDelegated() { return data_ != delegated_; };
-    void setDelegateData(DataType *new_delegated) { delegated_ = new_delegated; };
+
+    void synchronizeWithDevice() const
+    {
+        if (isModifiedOnDevice() && device_only_variable_)
+        {
+            device_only_variable_->getValue(*data_);
+            setSynchronized();
+        }
+    };
 };
 
 template <typename DataType>
