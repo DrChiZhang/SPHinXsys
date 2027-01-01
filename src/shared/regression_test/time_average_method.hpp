@@ -8,6 +8,7 @@
 #pragma once
 
 #include "time_average_method.h"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -193,9 +194,8 @@ void RegressionTestTimeAverage<ObserveMethodType>::setupTheTest()
 
     if ((this->number_of_run_ > 1) && (!fs::exists(mean_variance_filefullpath_)))
     {
-        std::cout << "\n Error: the input file:" << mean_variance_filefullpath_ << " is not exists" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the input file " << mean_variance_filefullpath_
+            << " does not exist";
     }
 }
 //=================================================================================================//
@@ -239,7 +239,7 @@ void RegressionTestTimeAverage<ObserveMethodType>::filterExtremeValues()
     filterLocalResult(this->current_result_);
     filefullpath_filter_output_ = this->input_folder_path_ + "/" +
                                   this->dynamics_identifier_name_ + "_" + this->quantity_name_ + ".dat";
-    std::ofstream out_file(filefullpath_filter_output_.c_str(), std::ios::app);
+    std::ofstream out_file = this->createFile(filefullpath_filter_output_);
     out_file << "run_time"
              << "   ";
     for (int k = 0; k != this->observation_; ++k)
@@ -369,9 +369,9 @@ void RegressionTestTimeAverage<ObserveMethodType>::resultTest()
                   << " is correct based on the time-averaged regression test!" << std::endl;
     else
     {
-        std::cout << "There are " << test_wrong << " particles are not within the expected range." << std::endl;
-        std::cout << "Please try again. If it still post this conclusion, the result is not correct!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "There are " << test_wrong
+            << " particles are not within the expected range."
+            << " Please try again. If it still shows this conclusion, the result is not correct";
     }
 };
 //=================================================================================================//

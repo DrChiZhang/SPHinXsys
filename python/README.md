@@ -1,0 +1,104 @@
+# The Python package `hyle`
+
+Simulates a liquid with a free surface and solids (containers, tools, floating objects) in many environments
+at the same time. The data stay in the memory of the GPU and are shared with PyTorch without copying them.
+
+## Build
+
+Required are pybind11 and NumPy. PyTorch is optional.
+
+```bash
+cmake -B build -DSPHINXSYS_BUILD_PYTHON_MODULE=ON ...   # other options as usual, e.g. SPHINXSYS_USE_SYCL for the GPU
+cmake --build build --target hyle_python
+PYTHONPATH=build/python python -m unittest discover -s python/tests
+```
+
+Use the Python of the build (`Python_EXECUTABLE`). The libraries of the SYCL compiler have to be found at run time
+(`LD_LIBRARY_PATH`). Without SYCL, the module computes on the CPU in double precision.
+
+## Use
+
+```python
+import numpy as np
+import hyle
+import torch
+
+dp, wall = 0.01, 0.04  # m, distance of the particles and thickness of the walls
+cup = hyle.box((-wall, -wall, -wall), (0.2 + wall, 0.2 + wall, 0.2)) - hyle.box((0, 0, 0), (0.2, 0.2, 0.3))
+
+# one environment, which is repeated 16 times
+scene = hyle.Scene(lower=(-0.2, -0.2, -0.2), upper=(0.4, 0.4, 0.4), spacing=dp, num_envs=16)
+scene.set_fluid(hyle.box((0, 0, 0), (0.2, 0.2, 0.1)), density=1000.0, max_speed=1.5, viscosity=1.0e-3)
+scene.add_solid("cup", cup, moving=True, center=(0.1, 0.1, 0.0))
+simulation = scene.build()
+
+velocity = np.zeros((16, 3))
+velocity[:, 0] = np.linspace(-0.2, 0.2, 16)
+simulation.set_velocity("cup", velocity)
+for _ in range(10):
+    simulation.step(0.02)  # s
+    position = torch.from_dlpack(simulation.fluid.ordered("Position"))  # (16, particles, 3), on the GPU
+    print(position.mean(dim=1)[:, 0])
+simulation.reset([0, 3])  # the other environments continue
+```
+
+The velocities can also be written from PyTorch:
+
+```python
+velocities = torch.from_dlpack(simulation.velocities)  # (environments, solids, 3)
+velocities[:, 0, 0] = 0.1
+```
+
+- Shapes are `box`, `sphere`, `cylinder` and `mesh` (STL file), combined with `+` and `-`.
+- `simulation.fluid["Velocity"]` is the memory used by the solver, in which the particles of all environments are mixed.
+  `simulation.fluid.ordered("Velocity")` is sorted by environment, always with the same order of the particles.
+  Its memory is used again by the next call with the same name: use `clone()` to keep the values.
+- `simulation.fluid.names` lists the available data.
+- Solids are fixed, move with given velocities (`moving=True`) or are free (`density=...`), i.e. moved by the liquid,
+  the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
+- `add_solid(..., moving=True, density=..., max_force=..., max_torque=...)` is a driven solid, e.g. a tool held by a robot:
+  it is accelerated to the velocities given by `set_velocity()`, but stopped by obstacles. `drive_forces` are those of the drive.
+  `set_drive_limits(name, 0, 0)` releases it.
+- `add_joint("hinge", "lid", "box", position, axis)` connects two solids, or a solid with the frame of the environment.
+  Other types are "fixed", "slider" and "ball". `joint_forces` and `joint_torques` are available.
+- `add_inlet()` is a nozzle, whose speed is changed for each environment with `set_inlet()`, and `add_outlet()` a box
+  in which liquid is removed. The arrays keep their shape: `fluid.ordered("Active")` is 1 for the particles
+  taking part in the simulation, and the values of the other ones are zero, except for their positions.
+- With `Scene(..., forces=True)` or a free solid, `forces` and `torques` are those of the liquid on the solids,
+  averaged over the last `step()`. `contact_forces` are those between solids, if one of them is free.
+- `save_state()` and `reset(envs, state)` keep and restore states in the memory of the GPU.
+- `DivergenceError.environments` lists the environments in which the simulation failed. Reset them to continue.
+
+[examples/pouring.py](examples/pouring.py) pours water from a cup into a bowl.
+[examples/stirring.py](examples/stirring.py) stirs water with floating and sunken balls and reads the torque on the rod.
+[examples/filling.py](examples/filling.py) fills cups from a faucet, which is closed when the target is reached.
+
+## Validation
+
+[validation/dambreak_obstacle.py](validation/dambreak_obstacle.py) computes a dam break with an obstacle and
+[validation/compare_dambreak.py](validation/compare_dambreak.py) compares it with an experiment. With a spacing of 5 mm, the water
+heights differ by 2 to 4 cm (root mean square, initial height 55 cm), and the pressures on the front of the obstacle after
+the impact phase (2 to 4 s) by less than 10 %. The peaks of impact pressures are not reliable, because they depend on
+the artificial speed of sound (`max_speed`), and the pressure is too high near the ground shortly after the impact.
+
+[validation/heave_decay.py](validation/heave_decay.py) releases a sphere above its floating position and
+[validation/compare_heave_decay.py](validation/compare_heave_decay.py) compares the motion with an experiment. The period is
+right within 5 %, but the motion is damped too much: the first trough is 16 to 24 % too small. This does not improve with
+a smaller spacing, and the cause is not known. Water at rest also keeps a velocity of some cm/s.
+
+## Limits
+
+- One liquid, which is weakly compressible. There is no surface tension and no air.
+- Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
+  Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
+- The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop
+  at other ones, but driven ones do. A solid lying on the ground is not lifted by the buoyancy until the liquid gets below it.
+- Joints have no limits and no motors, other than that a driven solid can be connected. Free solids start at rest and are homogeneous, other values can be assigned to
+  `velocities`, `masses` and `inertias`.
+- The liquid in a nozzle moves with the given speed against any pressure. Its volume is finite, and removed liquid
+  is only available again after a reset.
+- All environments have the same geometry and time step. A violent flow in one of them
+  reduces the time step of all.
+- The time step is proportional to the spacing and inversely proportional to `max_speed`.
+- `lower` and `upper` have to enclose everything that moves, otherwise neighboring environments influence each other.
+- One thread at a time for each simulation.

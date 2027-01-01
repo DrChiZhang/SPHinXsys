@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ensemble_average_method.h"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -88,9 +89,8 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::setupAndCorrection()
 {
     if (this->snapshot_ == 0)
     {
-        std::cout << "\n Error: the current results for ensemble-average regression test is empty!" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__)
+            << "the current results for ensemble-average regression test is empty";
     }
 
     if (this->number_of_run_ > 1)
@@ -99,9 +99,8 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::setupAndCorrection()
         {
             if (!fs::exists(this->result_filefullpath_))
             {
-                std::cout << "\n Error: the input file:" << this->result_filefullpath_ << " is not exists" << std::endl;
-                std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-                exit(1);
+                throw SPHError(__FILE__, __LINE__) << "the input file " << this->result_filefullpath_
+                    << " does not exist";
             }
             else
                 this->result_xml_parser_in_.loadXmlFile(this->result_filefullpath_);
@@ -109,9 +108,8 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::setupAndCorrection()
 
         if (!fs::exists(this->mean_variance_filefullpath_))
         {
-            std::cout << "\n Error: the input file:" << this->mean_variance_filefullpath_ << " is not exists" << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "the input file " << this->mean_variance_filefullpath_
+                << " does not exist";
         }
         else
         {
@@ -276,9 +274,9 @@ void RegressionTestEnsembleAverage<ObserveMethodType>::resultTest()
                   << " are correct based on the ensemble averaged regression test!" << std::endl;
     else
     {
-        std::cout << "There are " << test_wrong << " snapshots are not within the expected range." << std::endl;
-        std::cout << "Please try again. If it still post this conclusion, the result is not correct!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "There are " << test_wrong
+            << " snapshots are not within the expected range."
+            << " Please try again. If it still shows this conclusion, the result is not correct";
     }
 }
 //=================================================================================================//

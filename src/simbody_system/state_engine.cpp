@@ -1,4 +1,5 @@
 #include "state_engine.h"
+#include "sphinxsys_error.h"
 
 #include "io_environment.h"
 #include "sph_system.h"
@@ -11,10 +12,6 @@ SimbodyStateEngine::
 {
     mbsystem_ = system;
     restart_folder_ = IO::getEnvironment().RestartFolder();
-    if (!fs::exists(restart_folder_))
-    {
-        fs::create_directory(restart_folder_);
-    }
 }
 //=============================================================================================//
 void SimbodyStateEngine::InitializeState()
@@ -57,7 +54,7 @@ void SimbodyStateEngine::addStateVariable(std::string statevariablename,
         msg << "SimbodyStateEngine::addStateVariable: invalidatestage "
                "must be Position, Velocity or Dynamics. "
             << __FILE__ << __LINE__;
-        throw(msg.str());
+        throw std::runtime_error(msg.str());
     }
     /** Allocate space for a new state variable. */
     AddedStateVariable *asv =
@@ -77,7 +74,7 @@ void SimbodyStateEngine::addStateVariable(SimbodyStateEngine::StateVariable *sta
     {
         std::stringstream msg;
         msg << "SimbodyStateEngine::addStateVariable: State variable " << statevariablename << " already exists." << __FILE__ << __LINE__;
-        throw(msg.str());
+        throw std::runtime_error(msg.str());
     }
     int order = (int)namedstatevariableinfo_.size();
     /** assign a "slot" for a state variable by name
@@ -172,7 +169,7 @@ Real SimbodyStateEngine::AddedStateVariable::getValue()
     std::stringstream msg;
     msg << "SimbodyStateEngine::AddedStateVariable::getValue: ERR- variable '"
         << Name() << "' is invalid! " << __FILE__ << __LINE__;
-    throw(msg.str());
+    throw std::runtime_error(msg.str());
     return SimTK::NaN;
 }
 //=============================================================================================//
@@ -190,7 +187,7 @@ void SimbodyStateEngine::AddedStateVariable::setValue(Real value)
     msg << "SimbodyStateEngine::AddedStateVariable::setValue: ERR- variable '"
         << Name() << "' is invalid! " << __FILE__ << __LINE__;
     ;
-    throw(msg.str());
+    throw std::runtime_error(msg.str());
 }
 //=============================================================================================//
 Real SimbodyStateEngine::AddedStateVariable::
@@ -272,6 +269,7 @@ void SimbodyStateEngine::writeStateToXml(int ite_rst, SimTK::RungeKuttaMersonInt
         ele_ite = ele_ite->NextSiblingElement();
     }
     std::string filefullpath = restart_folder_ + "/simbody_rst_" + std::to_string(ite_rst) + ".xml";
+    IOEnvironment::createFolderOfFile(filefullpath);
     simbody_xml_parser_.writeToXmlFile(filefullpath);
 }
 //=============================================================================================//
@@ -281,9 +279,7 @@ void SimbodyStateEngine::readStateFromXml(int ite_rst, SimTK::State &state)
     const SimTK::SimbodyMatterSubsystem &matter = getMultibodySystem().getMatterSubsystem();
     if (!fs::exists(filefullpath))
     {
-        std::cout << "\n Error: the input file:" << filefullpath << " is not valid" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the input file " << filefullpath << " is not valid";
     }
     else
     {

@@ -1,4 +1,5 @@
 #include "io_base.hpp"
+#include "sphinxsys_error.h"
 
 #include "base_body_part.h"
 #include "base_dynamics.h"
@@ -9,7 +10,7 @@ namespace SPH
 {
 //=============================================================================================//
 BaseIO::BaseIO(SPHSystem &sph_system)
-    : sph_system_(sph_system), io_environment_(IO::getEnvironment()),
+    : sph_system_(sph_system), io_environment_(sph_system.getIOEnvironment()),
       sv_physical_time_(&sph_system.svPhysicalTime()) {}
 //=============================================================================================//
 std::string BaseIO::convertPhysicalTimeToString(Real convertPhysicalTimeToStream)
@@ -18,6 +19,17 @@ std::string BaseIO::convertPhysicalTimeToString(Real convertPhysicalTimeToStream
     return padValueWithZeros(i_time);
 }
 //=============================================================================================/
+std::ofstream BaseIO::createFile(const std::string &filefullpath)
+{
+    IOEnvironment::createFolderOfFile(filefullpath);
+    return std::ofstream(filefullpath, std::ios::trunc);
+}
+//=============================================================================================//
+bool BaseIO::isFileContinued(const std::string &filefullpath)
+{
+    return sph_system_.RestartStep() != 0 && fs::exists(filefullpath);
+}
+//=============================================================================================//
 void BaseIO::checkBodyIncluded(const SPHBodyVector &bodies, SPHBody *sph_body)
 {
     auto result = std::find_if(
@@ -26,18 +38,13 @@ void BaseIO::checkBodyIncluded(const SPHBodyVector &bodies, SPHBody *sph_body)
 
     if (result == bodies.end())
     {
-        std::cout << "\n Error: the body: " << sph_body->Name()
-                  << " is not in the recording body list" << std::endl;
-
-        std::cout << "Recording body list: " << std::endl;
+        std::string body_list;
         for (size_t i = 0; i < bodies.size(); ++i)
         {
-            std::cout << bodies[i]->Name() << ", ";
+            body_list += (i == 0 ? "" : ", ") + bodies[i]->Name();
         }
-        std::cout << std::endl;
-
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the body " << sph_body->Name()
+            << " is not in the recording body list: " << body_list;
     }
 }
 //=============================================================================================//
@@ -53,6 +60,7 @@ BodyStatesRecording::~BodyStatesRecording() = default;
 //=============================================================================================//
 void BodyStatesRecording::writeToFile()
 {
+    writeSystemDomainShape();
     for (auto &derived_variable : derived_variables_)
     {
         derived_variable->exec();
@@ -60,8 +68,18 @@ void BodyStatesRecording::writeToFile()
     writeWithFileName(convertPhysicalTimeToString(sv_physical_time_->getValue()));
 }
 //=============================================================================================//
+void BodyStatesRecording::writeSystemDomainShape()
+{
+    if (state_recording_ && !domain_shape_written_)
+    {
+        sph_system_.writeSystemDomainShapeToVtp();
+        domain_shape_written_ = true;
+    }
+}
+//=============================================================================================//
 void BodyStatesRecording::writeToFile(size_t iteration_step)
 {
+    writeSystemDomainShape();
     for (auto &derived_variable : derived_variables_)
     {
         derived_variable->exec();
@@ -72,13 +90,7 @@ void BodyStatesRecording::writeToFile(size_t iteration_step)
 RestartIO::RestartIO(SPHSystem &sph_system, bool summary_enabled)
     : BaseIO(sph_system), summary_enabled_(summary_enabled),
       real_bodies_(sph_system.getRealBodies()),
-      overall_file_path_(io_environment_.RestartFolder() + "/Restart_")
-{
-    if (sph_system_.RestartStep() == 0)
-    {
-        io_environment_.resetForRestart();
-    }
-}
+      overall_file_path_(io_environment_.RestartFolder() + "/Restart_") {}
 //=============================================================================================//
 void RestartIO::writeToFile(size_t iteration_step)
 {
@@ -114,6 +126,7 @@ void RestartIO::writeToFile(size_t iteration_step)
     }
 
     // Write the consolidated XML file
+    IOEnvironment::createFolderOfFile(overall_filefullpath);
     restart_xml.writeToXmlFile(overall_filefullpath);
 
     if (summary_enabled_)
@@ -187,10 +200,8 @@ void RestartIO::readFromFile(size_t restart_step)
 
         if (!found)
         {
-            std::cout << "\n Error: body " << body_name << " not found in restart file: "
-                      << overall_filefullpath << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "body " << body_name << " not found in restart file: "
+                << overall_filefullpath;
         }
     }
 }
@@ -235,6 +246,7 @@ void ReloadParticleIO::writeToFile(size_t iteration_step)
         base_particles.writeParticlesToXml(reload_xml, body_element);
     }
 
+    IOEnvironment::createFolderOfFile(overall_file_path_);
     reload_xml.writeToXmlFile(overall_file_path_);
 }
 //=============================================================================================//

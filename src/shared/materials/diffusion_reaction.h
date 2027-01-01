@@ -32,6 +32,7 @@
 #define DIFFUSION_REACTION_H
 
 #include "base_material.h"
+#include "sphinxsys_error.h"
 #include "data_type.h"
 #include "particle_functors.h"
 #include "vector_functions.h"
@@ -258,9 +259,7 @@ class BaseReactionModel
 
     BaseReactionModel()
     {
-        std::cout << "\n Error: default constructor for non-empty reaction model!" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "default constructor for non-empty reaction model";
     };
 
     explicit BaseReactionModel(const SpeciesNames &species_names)
@@ -358,11 +357,8 @@ class ReactionDiffusion : public AbstractDiffusion
         }
         else
         {
-            std::cout << "\n Error: diffusion species '" << species_name
-                      << "' or gradient species '" << gradient_species_name
-                      << "' not defined!" << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "diffusion species '" << species_name
+                << "' or gradient species '" << gradient_species_name << "' not defined";
         }
     };
 };

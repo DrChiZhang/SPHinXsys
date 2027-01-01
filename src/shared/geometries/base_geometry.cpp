@@ -1,4 +1,5 @@
 #include "base_geometry.h"
+#include "sphinxsys_error.h"
 
 #include "io_environment.h"
 namespace SPH
@@ -17,9 +18,7 @@ BoundingBoxd Shape::getBounds()
 
     if (bounding_box_.BoundSize().norm() < SqrtEps)
     {
-        std::cout << "\n Error: the Bounding box is unreasonably small! " << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the Bounding box is unreasonably small";
     }
 
     return bounding_box_;
@@ -48,6 +47,9 @@ Vecd Shape::findNormalDirection(const Vecd &probe_point)
     Vecd displacement_to_surface = findClosestPoint(probe_point) - probe_point;
     for (size_t trial = 0; displacement_to_surface.norm() < Eps; ++trial)
     {
+        if (trial == 1000) // otherwise endless for a shape with a wrong closest point
+            throw SPHError(__FILE__, __LINE__)
+                << "no normal direction of the shape '" << Name() << "' is found at " << probe_point.transpose();
         Vecd jittered = probe_point;
         for (int l = 0; l != probe_point.size(); ++l)
             jittered[l] = probe_point[l] + hashed_rand_uniform(-0.5, 0.5, probe_point, trial, l) * 100.0 * Eps;
@@ -111,9 +113,7 @@ bool BinaryShapes::checkContain(const Vecd &pnt, bool BOUNDARY_INCLUDED)
         }
         default:
         {
-            std::cout << "\n FAILURE: the boolean operation is not applicable!" << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            throw;
+            throw SPHError(__FILE__, __LINE__) << "the boolean operation is not applicable";
         }
         }
     }

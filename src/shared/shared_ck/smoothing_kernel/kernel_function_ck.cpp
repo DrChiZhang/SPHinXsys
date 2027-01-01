@@ -1,4 +1,5 @@
 #include "kernel_function_ck.h"
+#include "sphinxsys_error.h"
 
 #include <iostream>
 #include <string>
@@ -30,10 +31,8 @@ KernelFunctionCK::KernelFunctionCK(Kernel &kernel)
         function_type_ = FunctionType::Hyperbolic;
     else
     {
-        std::cout << "\n Error: the kernel '" << name
-                  << "' is not available for computing kernels, add it in KernelFunctionCK!" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the kernel '" << name
+            << "' is not available for computing kernels, add it in KernelFunctionCK";
     }
 }
 //=================================================================================================//

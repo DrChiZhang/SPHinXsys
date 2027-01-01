@@ -1,4 +1,5 @@
 #include "relax_thick_shell.h"
+#include "sphinxsys_error.h"
 
 #include "adaptation.h"
 #include "complex_geometry.h"
@@ -53,9 +54,8 @@ void ShellNormalDirectionPrediction::predictNormalDirection()
         prediction_convergence = normal_prediction_convergence_check_.exec();
         if (ite_predict > 100)
         {
-            std::cout << "\n Error: class ShellNormalDirectionPrediction normal prediction not converged after 100 iterations." << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__)
+                << "class ShellNormalDirectionPrediction normal prediction not converged after 100 iterations.";
         }
 
         ite_predict++;
@@ -73,9 +73,8 @@ void ShellNormalDirectionPrediction::correctNormalDirection()
         consistency_updated = consistency_updated_check_.exec();
         if (ite_updated > 100)
         {
-            std::cout << "\n Error: class ShellNormalDirectionPrediction normal consistency not updated  after 100 iterations." << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__)
+                << "class ShellNormalDirectionPrediction normal consistency not updated after 100 iterations.";
         }
         ite_updated++;
     }

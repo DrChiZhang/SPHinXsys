@@ -1,4 +1,5 @@
 #include "triangle_mesh_shape.h"
+#include "sphinxsys_error.h"
 
 #include "io_environment.h"
 #include "sph_system.h"
@@ -7,9 +8,10 @@ namespace SPH
 //=================================================================================================//
 TriangleMeshShape::TriangleMeshShape(const std::string &shape_name) : Shape(shape_name) {}
 //=================================================================================================//
-void TriangleMeshShape::writTriangleMeshShapeToVtp(Transform transform, Real scale_factor)
+void TriangleMeshShape::writTriangleMeshShapeToVtp(
+    Transform transform, Real scale_factor, const std::string &file_path)
 {
-    std::string filefullpath = IO::getEnvironment().OutputFolder() + "/Shape" + name_ + ".vtp";
+    std::string filefullpath = file_path.empty() ? IO::getEnvironment().OutputFolder() + "/Shape" + name_ + ".vtp" : file_path;
 
     if (fs::exists(filefullpath))
     {
@@ -175,14 +177,11 @@ TriangleMeshShapeSTL::TriangleMeshShapeSTL(const std::string &file_name, const T
                                            Real scale_factor, const std::string &shape_name)
     : TriangleMeshShape(shape_name)
 {
-    IO::initEnvironment();
     IOEnvironment &io_env = IO::getEnvironment();
     std::string file_path_name = io_env.InputFolder() + "/" + file_name;
     if (!fs::exists(file_path_name))
     {
-        std::cout << "\n Error: the input file:" << file_path_name << " is not exists" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        throw;
+        throw SPHError(__FILE__, __LINE__) << "the input file " << file_path_name << " does not exist";
     }
     initializeFromSTLMesh(file_path_name, transform, scale_factor);
 }

@@ -1,4 +1,5 @@
 #include "relaxation_stepping_ck.h"
+#include "base_particles.hpp"
 
 #include "adaptation.h"
 

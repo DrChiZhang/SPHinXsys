@@ -2,6 +2,7 @@
 #define BASE_PARTICLE_GENERATOR_HPP
 
 #include "base_particle_generator.h"
+#include "sphinxsys_error.h"
 
 #include "base_body.h"
 #include "base_particles.hpp"
@@ -16,12 +17,11 @@ ParticleGenerator<ParticlesType, Reload>::
     ParticleGenerator(SPHBody &sph_body, ParticlesType &particles, const std::string &reload_body_name)
     : ParticleGenerator<ParticlesType>(sph_body, particles)
 {
-    std::string reload_folder = IO::getEnvironment().ReloadFolder();
+    std::string reload_folder = sph_body.getSPHSystem().getIOEnvironment().ReloadFolder();
     if (!fs::exists(reload_folder))
     {
-        std::cout << "\n Error: the particle reload folder:" << reload_folder << " is not exists" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the particle reload folder " << reload_folder
+            << " does not exist";
     }
 
     file_path_ = reload_folder + "/Reload.xml";

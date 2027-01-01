@@ -30,6 +30,7 @@
 #define PARTICLE_ITERATORS_H
 
 #include "implementation.h"
+#include "sphinxsys_error.h"
 #include "sphinxsys_containers.h"
 
 #include "sphinxsys_tbb.h"
@@ -48,9 +49,8 @@ template <class ExecutionPolicy, typename DynamicsRange, class LocalDynamicsFunc
 void particle_for(const ExecutionPolicy &execution_policy, const DynamicsRange &dynamics_range,
                   const LocalDynamicsFunction &local_dynamics_function)
 {
-    std::cout << "\n Error: ExecutionPolicy, DynamicsRange or LocalDynamicsFunction not defined for particle_for !" << std::endl;
-    std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-    exit(1);
+    throw SPHError(__FILE__, __LINE__)
+        << "ExecutionPolicy, DynamicsRange or LocalDynamicsFunction not defined for particle_for";
 };
 
 /**
@@ -175,9 +175,8 @@ template <class ExecutionPolicy, typename DynamicsRange, class ReturnType,
 void particle_reduce(const ExecutionPolicy &execution_policy, const DynamicsRange &dynamics_range,
                      const LocalDynamicsFunction &local_dynamics_function)
 {
-    std::cout << "\n Error: ExecutionPolicy, DynamicsRange or LocalDynamicsFunction not defined for particle dynamics !" << std::endl;
-    std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-    exit(1);
+    throw SPHError(__FILE__, __LINE__)
+        << "ExecutionPolicy, DynamicsRange or LocalDynamicsFunction not defined for particle dynamics";
 };
 
 /**

@@ -1,4 +1,5 @@
 #include "geometric_element_and_shape_3d.h"
+#include "sphinxsys_error.h"
 #include "geometric_shape.h"
 
 #include "io_environment.h"
@@ -12,15 +13,11 @@ GeometricCylinder::GeometricCylinder(Real radius, Real halflength)
 {
     if (radius < 0.0)
     {
-        std::cout << "\n Error: the GeometricCylinder radius must be positive! " << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the GeometricCylinder radius must be positive";
     }
     if (halflength < 0.0)
     {
-        std::cout << "\n Error: the GeometricCylinder halflength must be positive! " << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the GeometricCylinder halflength must be positive";
     }
 }
 //=================================================================================================//
@@ -48,10 +45,11 @@ Vecd GeometricCylinder::findClosestPoint(const Vecd &probe_point)
         // Point inside: project to nearest surface
         if (dr >= dh)
             result[0] = axial; // closer to cylindrical surface
-        else if (radial_distance > Eps)
-            result.tail(Dimensions - 1) = probe_point.tail(Dimensions - 1); // closer to end cap
         else
-            result.tail(Dimensions - 1).setZero();
+        {
+            result = probe_point; // closer to end cap
+            result[0] = axial < 0.0 ? -halflength_ : halflength_;
+        }
     }
     else if (dh > 0.0 && dr <= 0.0)
     {
@@ -101,10 +99,10 @@ void GeometricShapeCylinder::writeGeometricShapeCylinderToVtp(Real scale_factor)
     shape.writTriangleMeshShapeToVtp(getTransform(), scale_factor);
 }
 //=================================================================================================//
-void GeometricShapeBox::writeGeometricShapeBoxToVtp(Real scale_factor)
+void GeometricShapeBox::writeGeometricShapeBoxToVtp(Real scale_factor, const std::string &file_path)
 {
     TriangleMeshShapeBrick shape(HalfSize(), 1, Vecd::Zero(), Name());
-    shape.writTriangleMeshShapeToVtp(getTransform(), scale_factor);
+    shape.writTriangleMeshShapeToVtp(getTransform(), scale_factor, file_path);
 }
 //=================================================================================================//
 } // namespace SPH

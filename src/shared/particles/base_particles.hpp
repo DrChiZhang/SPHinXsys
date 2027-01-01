@@ -2,6 +2,7 @@
 #define BASE_PARTICLES_HPP
 
 #include "base_particles.h"
+#include "sphinxsys_error.h"
 #include "variable_functions.h"
 #include "xml_parser.h"
 
@@ -56,11 +57,10 @@ DiscreteVariable<DataType> *BaseParticles::registerStateVariableFrom(
     DiscreteVariable<DataType> *old_variable = getVariableByName<DataType>(old_name);
     if (old_variable->getSize() != particles_bound_)
     {
-        std::cout << "\nError: the" << type_name<DiscreteVariable<DataType>>() << " variable '"
-                  << old_variable->Name() << "' in body " << getBodyName()
-                  << "' can not be treated as a state variable," << std::endl;
-        std::cout << "\n because the data size is not particle_bound_!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the " << type_name<DiscreteVariable<DataType>>()
+            << " variable '" << old_variable->Name() << "' in body " << getBodyName()
+            << "' can not be treated as a state variable,"
+            << " because the data size is not particles_bound_";
     }
     return registerStateVariable<DataType>(new_name, [&](UnsignedInt index)
                                            { return old_variable->getValue(index); });
@@ -120,12 +120,10 @@ DiscreteVariable<DataType> *BaseParticles::
     DiscreteVariable<DataType> *variable = getVariableByName<DataType>(name);
     if (variable->getSize() < particles_bound_)
     {
-        std::cout << "\nError: the" << type_name<DiscreteVariable<DataType>>() << " variable '"
-                  << variable->Name() << "' in body " << getBodyName()
-                  << "' can not be treated as a particle variable," << std::endl;
-        std::cout << "\n because the data size " << variable->getSize()
-                  << " is too less!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the " << type_name<DiscreteVariable<DataType>>()
+            << " variable '" << variable->Name() << "' in body " << getBodyName()
+            << "' can not be treated as a particle variable," << " because the data size "
+            << variable->getSize() << " is too small";
     }
     return addVariableToList<DiscreteVariable, DataType>(variable_set, variable);
 }

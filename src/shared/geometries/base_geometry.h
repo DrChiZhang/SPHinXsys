@@ -86,7 +86,7 @@ class Shape
     /** Signed distance is negative for point within the shape. */
     Real findSignedDistance(const Vecd &probe_point);
     /** Normal direction point toward outside of the shape. */
-    Vecd findNormalDirection(const Vecd &probe_point);
+    virtual Vecd findNormalDirection(const Vecd &probe_point);
     virtual BoundingBoxd findBounds() = 0;
 
   protected:

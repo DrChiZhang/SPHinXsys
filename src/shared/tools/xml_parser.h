@@ -28,6 +28,7 @@
 #pragma once
 
 #include "tinyxml2.h"
+#include "sphinxsys_error.h"
 
 #include "data_type.h"
 #include "sphinxsys_containers.h"
@@ -110,10 +111,8 @@ inline void StringToEntries(const std::string &value_str, Real *entries, int num
 
     if (i != number_of_entries || *position != '\0')
     {
-        std::cout << "\n Error: \"" << value_str << "\" does not have exactly "
-                  << number_of_entries << " numbers." << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "\"" << value_str << "\" does not have exactly "
+            << number_of_entries << " numbers.";
     }
 }
 
@@ -166,8 +165,7 @@ class XmlParser
         xml_doc_->SaveFile(filefullpath.c_str());
         if (xml_doc_->Error())
         {
-            std::cout << "Error in save file: " << xml_doc_->ErrorStr() << std::endl;
-            exit(EXIT_FAILURE);
+            throw SPHError(__FILE__, __LINE__) << "cannot save xml file: " << xml_doc_->ErrorStr();
         }
     };
 
@@ -177,8 +175,7 @@ class XmlParser
         xml_doc_->LoadFile(filefullpath.c_str());
         if (xml_doc_->Error())
         {
-            std::cout << "Error in load file: " << xml_doc_->ErrorStr() << std::endl;
-            exit(EXIT_FAILURE);
+            throw SPHError(__FILE__, __LINE__) << "cannot load xml file: " << xml_doc_->ErrorStr();
         }
         first_element_ = xml_doc_->FirstChildElement();
     };
@@ -291,9 +288,7 @@ class XmlParser
         TinyXMLElement *column = base_ele->FirstChildElement(column_name.c_str());
         if (column == nullptr || column->GetText() == nullptr)
         {
-            std::cout << "\n Error: column " << column_name << " not found in xml file." << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "column " << column_name << " not found in xml file.";
         }
         std::istringstream text_stream(column->GetText());
         size_t i = 0;
@@ -307,10 +302,8 @@ class XmlParser
         }
         if (i != number_of_items)
         {
-            std::cout << "\n Error: column " << column_name << " has " << i
-                      << " items but " << number_of_items << " are expected." << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "column " << column_name << " has " << i
+                << " items but " << number_of_items << " are expected.";
         }
     };
 
@@ -323,10 +316,8 @@ class XmlParser
         const char *value_char = base_ele == nullptr ? nullptr : base_ele->Attribute(attrib_name.c_str());
         if (value_char == nullptr)
         {
-            std::cout << "\n Error: attribute " << attrib_name << " not found in xml "
-                      << (base_ele == nullptr ? xml_name_ : getElementTag(base_ele)) << "." << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "attribute " << attrib_name << " not found in xml "
+                << (base_ele == nullptr ? xml_name_ : getElementTag(base_ele)) << ".";
         }
         std::string value_str(value_char);
         StringToData(value_str, value);

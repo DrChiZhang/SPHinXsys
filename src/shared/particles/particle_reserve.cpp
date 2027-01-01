@@ -1,4 +1,5 @@
 #include "particle_reserve.h"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -12,10 +13,8 @@ void ParticleReserve::checkParticlesReserved()
 {
     if (!is_particles_reserved_)
     {
-        std::cout << "\n ERROR: The reserved particles are not set yet!" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        std::cout << " The reserve particles should be reserved before using!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "The reserved particles are not set yet."
+            << " The reserve particles should be reserved before using";
     };
 }
 //=================================================================================================//
@@ -23,10 +22,8 @@ void ParticleBuffer<Base>::checkEnoughBuffer(BaseParticles &base_particles)
 {
     if (base_particles.TotalRealParticles() >= base_particles.ParticlesBound())
     {
-        std::cout << "\n ERROR: Not enough buffer particles have been reserved!" << std::endl;
-        std::cout << "\n You may need to increase the particle reserve." << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "Not enough buffer particles have been reserved."
+            << " You may need to increase the particle reserve.";
     }
 }
 //=================================================================================================//
@@ -39,9 +36,7 @@ void Ghost<Base>::checkWithinGhostSize(const ParticlesBound &ghost_bound)
 {
     if (ghost_bound.second - ghost_bound.first > ghost_size_)
     {
-        std::cout << "\n ERROR: Not enough ghost particles have been reserved!" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "Not enough ghost particles have been reserved";
     };
 }
 //=================================================================================================//

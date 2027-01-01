@@ -122,7 +122,7 @@ void MultiResolutionMeshField<MeshType>::writeMeshFieldToPlt(
     {
         std::string full_file_name = partial_file_name + "_CellVariables_" + std::to_string(l) +
                                      std::to_string(sequence) + ".dat"; // level and sequence
-        std::ofstream out_file(full_file_name.c_str(), std::ios::app);
+        std::ofstream out_file(full_file_name.c_str(), std::ios::trunc);
         writeCellVariablesToPltByMesh(l, out_file);
         out_file.close();
     }

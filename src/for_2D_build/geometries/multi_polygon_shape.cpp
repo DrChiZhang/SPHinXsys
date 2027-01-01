@@ -1,4 +1,5 @@
 #include "multi_polygon_shape.h"
+#include "sphinxsys_error.h"
 
 #include "io_environment.h"
 
@@ -110,10 +111,8 @@ boost_multi_poly MultiPolygon::
     }
     default:
     {
-        std::cout << "\n FAILURE: the type of boolean operation is undefined!" << std::endl;
-        std::cout << "\n Please check the boost library reference." << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        throw;
+        throw SPHError(__FILE__, __LINE__) << "the type of boolean operation is undefined."
+            << " Please check the boost library reference.";
     }
     }
     return multi_poly_tmp_out;
@@ -186,10 +185,8 @@ void MultiPolygon::addCircle(const Vecd &center, Real radius, int resolution, Ge
 
     if (!is_valid(multi_poly_circle))
     {
-        std::cout << "\n Error: the multi polygon is not valid." << std::endl;
-        std::cout << "\n The points must be in clockwise. Please check the boost library reference." << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        throw;
+        throw SPHError(__FILE__, __LINE__) << "the multi polygon is not valid."
+            << " The points must be in clockwise. Please check the boost library reference.";
     }
 
     multi_poly_ = MultiPolygonByBooleanOps(multi_poly_, multi_poly_circle, op);
@@ -213,9 +210,8 @@ void MultiPolygon::addPolygon(const std::vector<Vecd> &points, GeometricOps op)
         append(poly, pts_reverse);
         if (!is_valid(poly))
         {
-            std::cout << "\n Error: the multi polygon is still not valid. Please check the boost library reference." << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            throw;
+            throw SPHError(__FILE__, __LINE__)
+                << "the multi polygon is still not valid. Please check the boost library reference.";
         }
     }
 

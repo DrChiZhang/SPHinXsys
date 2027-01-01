@@ -31,6 +31,7 @@
 #define FLUID_MIXTURE_STATE_H
 
 #include "base_fluid_dynamics.h"
+#include "sphinxsys_error.h"
 #include "weakly_compressible_fluid.h"
 
 namespace SPH
@@ -51,9 +52,8 @@ class ConstantMixtureFraction : public ReturnFunction<Real>
     {
         if (fluid_mixture.NumberOfMixtures() != mixture_fractions.size())
         {
-            std::cout << "\n Error: the mixture fraction list and the number of "
-                      << "mixtures should be the same !" << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "the mixture fraction list and the number of "
+                << "mixtures should be the same";
         }
     };
     ~ConstantMixtureFraction() {};

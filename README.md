@@ -1,158 +1,158 @@
-# ![SPHinXsys Logo](assets/logo.png) SPHinXsys
+# Hyle – a multi-physics engine for embodied AI
 
-**Project status**  
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Linux](https://img.shields.io/badge/os-Linux-green.svg)](https://shields.io/)
-[![Windows](https://img.shields.io/badge/os-Windows-green.svg)](https://shields.io/)
-[![macOS](https://img.shields.io/badge/os-macOs-green.svg)](https://shields.io/)
-![ci workflow](https://github.com/Xiangyu-Hu/SPHinXsys/actions/workflows/ci.yml/badge.svg?event=push)
-[![Heterogeneous Computing](https://img.shields.io/badge/Heterogeneous-Computing-orange)](https://shields.io/)
-[![Unified SYCL Kernel](https://img.shields.io/badge/Unified-SYCL_Kernel-orange)](https://shields.io/)
+Hyle generates training data for robots that handle liquids, soft and granular materials.
+It is based on smoothed particle hydrodynamics (SPH). The name (/ˈhaɪli/, Greek ὕλη) is Aristotle's word for matter,
+which can take any form.
 
-**Project communication**  
-[![LinkedIn](https://custom-icon-badges.demolab.com/badge/LinkedIn-0A66C2?logo=linkedin-white&logoColor=fff)](https://www.linkedin.com/in/xiangyu-hu-tum)
-[![Twitter](https://img.shields.io/twitter/url/https/twitter.com/sphinxsys.svg?style=social&label=Follow%20%40sphinxsys)](https://twitter.com/sphinxsys)
-[![YouTube](https://img.shields.io/badge/YouTube-FF0000.svg?style=flat&logo=YouTube&logoColor=white)](https://www.youtube.com/channel/UCexdJbxOn9dvim6Jg1dnCFQ)
-[![Bilibili](https://img.shields.io/badge/bilibili-%E5%93%94%E5%93%A9%E5%93%94%E5%93%A9-critical)](https://space.bilibili.com/1761273682/video)
-[![QQ](https://img.shields.io/badge/QQ_Group-blue?logo=tencentqq&logoColor=white)](https://qm.qq.com/q/BZDAqz70Iw)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-## Weekly Open Q&A Session
+Hyle is an independent fork of [SPHinXsys](https://github.com/Xiangyu-Hu/SPHinXsys) and not affiliated with it.
+The numerical methods and most of the code come from that project, and the C++ library keeps its name.
+See [Origin and citation](#origin-and-citation).
 
-Join our **weekly online Q&A session** to discuss SPHinXsim, SPHinXsys, and related topics:
+![Water poured from a cup into a bowl in four environments](assets/pouring.png)
 
-* **When:** Every Friday at 12:00 PM (Germany local time, CET/CEST)
-* **Duration:** 30 minutes or longer
-* **Where:** Online via Microsoft Teams ([Join Meeting](https://teams.microsoft.com/meet/364917695711033?p=beQ12Ie0Hxrll1W5ND))
+*One scene in four environments computed at the same time, each with its own rotation speed of the cup.
+More than 99 % of the water ends in the bowl up to 2.3 rad/s, and 94 % at 3 rad/s. Side view of all particles, from
+[python/examples/pouring.py](python/examples/pouring.py).*
 
-Please post questions in advance on [GitHub Discussions](https://github.com/Xiangyu-Hu/SPHinXsim/discussions) (prioritized during the session; ~5–7 minutes per question). For in-depth bugs or feature proposals, open a GitHub issue.
+## Why
 
-## Repository Description
+Pouring, stirring, scooping and handling tissue depend on physics that simulators of rigid bodies leave out.
+SPH describes liquids, elastic solids and granular materials with the same kind of particles, so splashing, large deformation
+and contact do not need remeshing. The aims of Hyle are:
 
-SPHinXsys (pronunciation: s'fink-sis) is an acronym from **S**moothed **P**article **H**ydrodynamics for **in**dustrial comple**X** **sys**tems.
-The multi-physics library uses SPH (smoothed particle hydrodynamics) as the underlying numerical method
-for both particle-based and mesh-based discretization.
-Due to the unified computational framework, SPHinXsys is able to carry out simulation and optimization at the same time.
-For more information on the SPHinXsys project, please check the project website: <https://www.sphinxsys.org>.
+- **Physics that can be checked.** Results are compared with experiments and analytical solutions, and deviations are published.
+- **Many environments on one GPU.** They run as one batch, and each one is controlled, observed and reset on its own.
+- **Data that stay on the GPU.** Positions, velocities and forces are shared with PyTorch without copying.
 
-You are also welcomed to check [SPHinXsim](https://github.com/Xiangyu-Hu/SPHinXsim), which is an multi-physics simulator based on SPHinXsys with interactive visualization and particle generation. SPHinXsim provides independent C++, Python and large language model (LLM) user interfaces.
+## What works today
 
-## Examples at a glance
+The project is under development. The Python interface covers liquids and rigid bodies. Other materials are available in C++ only.
 
-Using SPHinXsys library, straightforward and fast multi-physics modeling can be achieved.
-Here, we present several short examples in flow, solid dynamics, fluid structure interactions (FSI) and dynamic solid contact.
+| | Python, many environments | C++ |
+|---|:---:|:---:|
+| Liquid with a free surface | yes | yes |
+| Rigid bodies: fixed, moving, free, or driven with limited force | yes | yes |
+| Contact and joints (fixed, hinge, slider, ball) | yes | yes |
+| Inlets and outlets | yes | yes |
+| Forces and torques of the liquid on solids | yes | yes |
+| Elastic and plastic solids | – | yes |
+| Granular materials | – | yes |
+| Shells, muscles, heat and mass transfer | – | yes, partly on the CPU only |
+| Robot models (URDF, MJCF), cameras, rendering | – | – |
 
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/2d_examples/test_2d_dambreak/Dambreak.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/dambreak.gif" height="192px"></a>
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/2d_examples/test_2d_fsi2/fsi2.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/fsi-2d.gif" height="192px"></a>
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/3d_examples/test_3d_elasticSolid_shell_collision/3d_elasticSolid_shell_collision.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/ball-shell.gif" height="192px"></a>
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/3d_examples/test_3d_shell_stability_half_sphere/test_3d_shell_stability_half_sphere.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/half-sphere.gif" height="192px"></a>
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/3d_examples/test_3d_twisting_column/twisting_column.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/twisting.gif" height="168px"></a>
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/2d_examples/test_2d_flow_stream_around_fish/2d_flow_stream_around_fish.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/fish-swimming.gif" height="168px"></a>
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/2d_examples/test_2d_column_collapse/column_collapse.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/2d_column_collapse.gif" height="168px"></a>
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/extra_source_and_tests/test_2d_T_pipe_VIPO_shell/T_pipe_VIPO_shell.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/fluid-shell-interaction.gif" height="168px"></a>
+What this means for the tasks we aim at:
 
-## Fully compatible to classical FVM method
+| Task | State |
+|---|---|
+| Pouring and filling | examples in Python |
+| Stirring | example in Python, forces not compared with experiments |
+| Underwater and floating objects | possible in Python, but floating objects are damped too much |
+| Scooping granular materials | C++ only, no robot tool yet |
+| Handling soft tissue | C++ only, no robot tool yet |
 
-Through the unified computational framework in SPHinXsys,
-the algorithms for particle methods are full compatible to those in the classical finite volume method (FVM).
-The following gives an example of the flow around cylinder problem solved by FVM in SPHinXsys.
+## Quick start
 
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/2d_examples/test_2d_FVM_flow_around_cylinder/2d_FVM_flow_around_cylinder.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/fvm-sphinxsys-flow-around-cylinder.gif" height="168px"></a>
+Needed are a C++ compiler, CMake, Eigen, TBB, Boost and spdlog, and for the Python module pybind11 and NumPy.
+PyTorch is optional. There is no pip package yet.
 
-Note that the code for FVM algorithm is exact the same one for particle interaction in SPHinXsys.
-The only difference is that SPHinXsys reads a predefined mesh, other than generate particles, before the computation.
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DSPHINXSYS_2D=OFF -DSPHINXSYS_BUILD_TESTS=OFF -DSPHINXSYS_BUILD_PYTHON_MODULE=ON
+cmake --build build --target hyle_python -j
+PYTHONPATH=build/python python python/examples/pouring.py 4
+```
 
-## Target-driven optimization
+This version computes on the CPU. For an NVIDIA GPU, use the open-source
+[DPC++ compiler](https://github.com/intel/llvm) with its CUDA backend and oneDPL, and add
 
-The unique target-driven optimization is able to achieve the optimization target and physical solution all-in-once,
-which is able to accelerate optimization process greatly.
-The following gives an example of optimizing the conductivity distribution
-for a thermal domain problem targeting minimum average temperature.
+```bash
+-DCMAKE_CXX_COMPILER=<DPC++>/bin/clang++ -DSPHINXSYS_USE_SYCL=ON -DSPHINXSYS_SYCL_TARGETS=nvidia_gpu_sm_90
+```
 
-<a href="https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/optimization/test_2d_VP_heat_flux_optimization/VP_heat_flux_optimization.cpp">
-<img src="https://github.com/Xiangyu-Hu/SPHinXsys-public-files/blob/master/videos/optimization.gif" height="192px"></a>
+where `sm_90` stands for an H100. Only this combination has been tested.
 
-Note that the physical solution of the thermal domain (right) and the optimal distribution of conductivity (left)
-are obtained at the same time when optimization is finished.
-Also note that the entire optimization process is very fast and
-only several times slower than that for a single physical solution with given conductivity distribution.
+```python
+import numpy as np
+import hyle
+import torch
 
-## Python interface
+dp, wall = 0.01, 0.04  # m, distance of the particles and thickness of the walls
+cup = hyle.box((-wall, -wall, -wall), (0.2 + wall, 0.2 + wall, 0.2)) - hyle.box((0, 0, 0), (0.2, 0.2, 0.3))
 
-While SPHinXsys is written in C++, it provides a python interface for users to write python scripts to control the simulation,
-including carry out regression tests for continuous integration (CI) and other tasks.
-One example is given below for the dambreak case.
-Please check the source code of
-[2D Dambreak case with python interface](https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/test_python_interface/test_2d_dambreak_python/dambreak_python.cpp)
-for the usage.
+scene = hyle.Scene(lower=(-0.2, -0.2, -0.2), upper=(0.4, 0.4, 0.4), spacing=dp, num_envs=16)
+scene.set_fluid(hyle.box((0, 0, 0), (0.2, 0.2, 0.1)), density=1000.0, max_speed=1.5, viscosity=1.0e-3)
+scene.add_solid("cup", cup, moving=True, center=(0.1, 0.1, 0.0))
+simulation = scene.build()
 
-## Publications
+velocity = np.zeros((16, 3))
+velocity[:, 0] = np.linspace(-0.2, 0.2, 16)  # m/s, a different one in each environment
+simulation.set_velocity("cup", velocity)
+for _ in range(10):
+    simulation.step(0.02)  # s
+    position = torch.from_dlpack(simulation.fluid.ordered("Position"))  # (16, particles, 3)
+simulation.reset([0, 3])  # the other environments continue
+```
 
-Main publication on the library:
+[python/README.md](python/README.md) describes the whole interface and its limits.
 
-1. C. Zhang, M. Rezavand, Y. Zhu, Y. Yu, D. Wu, W. Zhang, J. Wang, X. Hu,
-   "SPHinXsys: an open-source multi-physics and multi-resolution library based on smoothed particle hydrodynamics",
-   Computer Physics Communications, 267, 108066, 2021.  
-   [![Main Publication](https://img.shields.io/badge/doi-10.1016%2Fj.cpc.2021.108066-d45815.svg)](https://doi.org/10.1016/j.cpc.2021.108066)  
-   [Google Scholar citations](https://scholar.google.com/scholar?cites=696006064513647619&as_sdt=2005&sciodt=0,5&hl=en)
+## Speed
 
-The numerical methods and computational algorithms in SPHinXsys are based on the following [publications](assets/publication.md).
+Dam break on one H100, particles of the liquid only, without control and observation:
 
-## Software architecture
+| Particles per environment | Environments | Time steps per second, sum of all environments |
+|---:|---:|---:|
+| 8 000 | 1 | 3 730 |
+| 8 000 | 16 | 32 400 |
+| 8 000 | 64 | 44 800 |
+| 1 000 | 64 | 159 000 |
+| 1 000 | 256 | 283 000 |
 
-SPHinXsys is cross-platform can be compiled and used in Windows, Linux and McOS systems.
+These are acoustic time steps, of which one second of simulated time needs thousands. As an example, 2.5 s of pouring with
+four environments (1872 particles of water in each) took 15 892 steps and 5.7 s on a shared GPU.
 
-## Installation, tutorial and documentation
+## How far the results can be trusted
 
-For installation, program manual and tutorials, please check <https://www.sphinxsys.org/html/sphinx_index.html>.
-Please check the documentation of the code at <https://xiangyu-hu.github.io/SPHinXsys/>.
-For a Docker image, check <https://hub.docker.com/r/toshev/sphinxsys>.
+| Comparison | Agrees | Does not agree |
+|---|---|---|
+| Dam break with an obstacle, [SPHERIC test 2](https://www.spheric-sph.org/tests/test-02) | water heights within 2 to 4 cm (initially 55 cm), pressures 2 to 4 s after the start within 4 to 9 % | peaks of impact pressures; pressure near the ground shortly after the impact, 33 to 39 % too high |
+| Heave decay of a floating sphere, [Kramer et al. 2021](https://www.mdpi.com/1996-1073/14/2/269) | period within 5 % | amplitude: the first trough is 16 to 24 % too small, at every resolution |
+| Buoyancy of a submerged box, analytical | within 0.7 % with 16 particles across its thickness | 9 % too high with 4 particles |
 
-## Interaction with SPHinXsys and the team
+Water at rest also keeps a velocity of some cm/s. We recommend solving these problems before training on
+quantities that depend on them, such as the motion of floating objects or impact forces.
+The scripts are in [python/validation](python/validation). All open problems are listed in
+[DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) and the measurements in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) (both in Chinese).
 
-Thank you for using and supporting our open-source project!
-We value each feedback.
+## Next steps
 
-#### For SPHinXsys users
+1. Correct the damping of floating objects and the motion of water at rest.
+2. Compare forces on tools with experiments.
+3. Bring granular and soft materials to the batched Python interface.
+4. Connect robot models and the recording of data.
 
-Your input is crucial to us. We encourage you to report any issues you encounter with the library, including:
+## Differences from SPHinXsys
 
-- Bug reports
-- Poorly written code or algorithm designs
-- Benchmark test issues, whether within the library or from literature, especially those highlighting potential deficiencies
-- Other issues
+- Batched environments, states which are saved and restored in memory, and the Python module in `python/`.
+- The dam break runs 2.4 to 2.9 times faster on the GPU than in the version from which the fork started.
+- Simbody is optional (`-DSPHINXSYS_USE_SIMBODY=ON`) and only needed by some older cases.
+- Errors are reported with exceptions instead of ending the process.
+- Corrections of the density summation, rigid bodies and random numbers change some results.
+- Only 3D is developed further. The 2D code is kept but frozen.
 
-We particularly appreciate feedback stemming from practical simulations or projects, as these insights are essential for improving SPHinXsys.
+The C++ library is used as before: see the [tutorials and documentation](https://www.sphinxsys.org/html/sphinx_index.html)
+of SPHinXsys and the cases in [tests](tests).
 
-#### For academic SPHinXsys users
+## Origin and citation
 
-If you are using SPHinXsys in your research, we would be grateful if you could cite our work in your publications. 
-For this, we are happy to help you solve any issues you may encounter with SPHinXsys. 
-Please contact us at <xiangyu.hu@tum.de>.
+SPHinXsys is developed by Xiangyu Hu and the contributors of the [original project](https://github.com/Xiangyu-Hu/SPHinXsys).
+Please cite their work if you use this software:
 
-#### For SPHinXsys developers
+> C. Zhang, M. Rezavand, Y. Zhu, Y. Yu, D. Wu, W. Zhang, J. Wang, X. Hu,
+> "SPHinXsys: an open-source multi-physics and multi-resolution library based on smoothed particle hydrodynamics",
+> Computer Physics Communications, 267, 108066, 2021. [doi:10.1016/j.cpc.2021.108066](https://doi.org/10.1016/j.cpc.2021.108066)
 
-If you don't have a GitHub account yet, please register for one. Fork the SPHinXsys repository to add new features or improve existing ones. Once your changes are ready, commit them and initiate a pull request to have your contributions merged into the main repository.
+The numerical methods are described in these [publications](assets/publication.md).
 
-We’re a small team maintaining this library in the open, and we love seeing the creative ways people extend or adapt it. To make the best use of everyone’s time, we ask for your help in shaping the conversation.
-
-**If you have a quick question**—a documentation gap, a conceptual doubt, or a short “is this a bug?”—feel free to open a Discussion or Issue. We’ll answer as we can.
-
-**If you need in-depth technical guidance on your own fork or customization**—for example, code review, design feedback, or help debugging an extension you’re building—we’ll be far more effective if we can see the code in context.
-In those cases, please open a **Draft Pull Request** against the main repository. A draft PR gives us a concrete, shared workspace where we can comment line-by-line and iterate on ideas together. It’s completely fine if the code is rough, untested, or just an experiment—draft PRs exist precisely for that.
-
-This approach isn’t about forcing contributions (though we’re delighted when that happens). It’s about making sure that any deep technical investment we make feeds back into the project and remains visible to the whole community. If your solution turns out to be a great fit for upstream, merging it becomes seamless. If it remains a one-off exploration, the record of the discussion still helps others who might follow a similar path.
-
-We’re genuinely excited to collaborate. Turning a help request into a draft PR is the fastest way to get our focused attention—and often the start of a longer-term contribution journey.
-
-You are also welcomed to join us as a formal **collaborator**, enabling you to branch directly within the main repository and review pull requests.
-
-If you have any further question, please contact <xiangyu.hu@tum.de>.
+Problems with the parts that were added here belong to the issues of this repository, not to those of the original project.
+The license is [Apache 2.0](LICENSE).

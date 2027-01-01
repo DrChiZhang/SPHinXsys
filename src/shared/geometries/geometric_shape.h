@@ -48,7 +48,7 @@ class GeometricShapeBox : public TransformShape<GeometricBox>
                                const std::string &name = "GeometricShapeBox");
     virtual ~GeometricShapeBox(){};
     TransformGeometryBox getExpandedBox(Real expansion) const;
-    void writeGeometricShapeBoxToVtp(Real scale_factor = 1.0);
+    void writeGeometricShapeBoxToVtp(Real scale_factor = 1.0, const std::string &file_path = "");
 };
 
 class GeometricShapeBall : public GeometricBall, public Shape

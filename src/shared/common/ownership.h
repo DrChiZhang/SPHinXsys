@@ -41,6 +41,7 @@
 #define OWNERSHIP_H
 
 #include "base_data_type.h"
+#include "sphinxsys_error.h"
 
 #include <iostream>
 #include <memory>
@@ -76,9 +77,8 @@ inline void checkPointer(void *ptr, std::string_view pointer_name, std::string_v
 {
     if (ptr == nullptr)
     {
-        std::cout << "\n Error: pointer " << pointer_name << " is nullptr! \n";
-        std::cout << "\n This error locates in " << owner_name << '\n';
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "pointer " << pointer_name << " is nullptr."
+            << " This error locates in " << owner_name;
     }
 }
 
@@ -175,9 +175,8 @@ class UniquePtrsKeeper
         {
             return ptr_keepers_[index];
         }
-        std::cout << "\n Error in UniquePtrsKeeper : UniquePtr "
-                  << type_name<BaseType>() << " index is out of bound ! \n ";
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "in UniquePtrsKeeper : UniquePtr "
+            << type_name<BaseType>() << " index is out of bound";
     }
 
     size_t size() const
@@ -267,8 +266,7 @@ class SharedPtrsKeeper
         {
             return ptr_keepers_[index];
         }
-        std::cout << "\n Error in UniquePtrsKeeper : UniquePtr index is out of bound! \n";
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "in UniquePtrsKeeper : UniquePtr index is out of bound";
     }
 
     size_t size() const

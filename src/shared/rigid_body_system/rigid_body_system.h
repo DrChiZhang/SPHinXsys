@@ -36,6 +36,8 @@
 
 namespace SPH
 {
+class IOEnvironment;
+
 /**
  * @brief Free directions of the joint and the order of its coordinates.
  * @details The axes are those of the joint frame, which is fixed in the ground.
@@ -69,6 +71,8 @@ class RigidBodySystem : public BaseRigidBodySystem
   public:
     RigidBodySystem() : BaseRigidBodySystem() {};
     virtual ~RigidBodySystem() {};
+    /** Otherwise, the restart files are in the folder of the latest system. */
+    void setIOEnvironment(IOEnvironment &io_environment) { io_environment_ = &io_environment; };
 
     /** The joint is at the mass center with axes along those of the ground if not specified. */
     UnsignedInt addBody(const std::string &body_name, const RigidBodyMassProperties &mass_properties,
@@ -137,6 +141,19 @@ class RigidBodySystem : public BaseRigidBodySystem
         MotionState state_;
     };
 
+  public:
+    /** The motion, and the forces from particles, of all bodies at a time. */
+    class State
+    {
+        friend class RigidBodySystem;
+        double time_ = 0.0;
+        StdVec<MotionState> motions_;
+        StdVec<Vec3> torques_, forces_;
+    };
+    State getState() const;
+    void setState(const State &state);
+
+  protected:
     struct Kinematics
     {
         Mat3 rotation_;
@@ -150,6 +167,7 @@ class RigidBodySystem : public BaseRigidBodySystem
     double maximum_time_step_ = std::numeric_limits<double>::infinity();
 
     Body &getBody(UnsignedInt body_index);
+    IOEnvironment *io_environment_ = nullptr;
     std::string getRestartFilePath(UnsignedInt iteration_step);
     Kinematics computeKinematics(const Body &body, const MotionState &state) const;
     Coordinates computeJointAcceleration(const Body &body, const MotionState &state) const;

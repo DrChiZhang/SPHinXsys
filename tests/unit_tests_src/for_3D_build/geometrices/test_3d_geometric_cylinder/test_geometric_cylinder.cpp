@@ -109,6 +109,39 @@ TEST(test_GeometricShapeCylinder, test_closest_point_inside)
     EXPECT_LE(std::abs(closest[2] - 0.0), tolerance());
 }
 
+// Test closest point - for points inside which are closer to a cap
+TEST(test_GeometricShapeCylinder, test_closest_point_inside_near_cap)
+{
+    Vec3d axis(0.0, 0.0, 1.0); // z-axis
+    GeometricShapeCylinder cylinder(makeTransform(Vec3d::Zero(), axis), 1.0, 2.0);
+
+    for (Real side : {-1.0, 1.0})
+        for (Real x : {0.0, 0.5})
+        {
+            Vec3d closest = cylinder.findClosestPoint(Vec3d(x, 0.0, 1.9 * side));
+            EXPECT_LE((closest - Vec3d(x, 0.0, 2.0 * side)).norm(), tolerance());
+            Vec3d normal = cylinder.findNormalDirection(Vec3d(x, 0.0, 1.9 * side));
+            EXPECT_LE((normal - side * axis).norm(), 100 * tolerance());
+        }
+}
+
+// Test closest point - the distance of any point inside is that to the nearest of side and caps
+TEST(test_GeometricShapeCylinder, test_distance_inside)
+{
+    GeometricCylinder cylinder(1.0, 0.7);
+    for (Real x = -0.65; x < 0.7; x += 0.1)
+        for (Real y = -0.95; y < 1.0; y += 0.1)
+            for (Real z = -0.95; z < 1.0; z += 0.1)
+            {
+                Real radial_distance = std::sqrt(y * y + z * z);
+                if (radial_distance >= 1.0)
+                    continue;
+                Vec3d point(x, y, z);
+                Real expected = SMIN(Real(1.0) - radial_distance, Real(0.7) - std::abs(x));
+                EXPECT_LE(std::abs((cylinder.findClosestPoint(point) - point).norm() - expected), tolerance());
+            }
+}
+
 // Test closest point - for point outside radially
 TEST(test_GeometricShapeCylinder, test_closest_point_outside_radial)
 {

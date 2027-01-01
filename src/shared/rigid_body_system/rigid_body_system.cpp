@@ -309,9 +309,37 @@ void RigidBodySystem::stepTo(Real time)
     time_ = time;
 }
 //=================================================================================================//
+RigidBodySystem::State RigidBodySystem::getState() const
+{
+    State state;
+    state.time_ = time_;
+    for (const Body &body : bodies_)
+    {
+        state.motions_.push_back(body.state_);
+        state.torques_.push_back(body.torque_);
+        state.forces_.push_back(body.force_);
+    }
+    return state;
+}
+//=================================================================================================//
+void RigidBodySystem::setState(const State &state)
+{
+    if (state.motions_.size() != bodies_.size())
+        throw std::invalid_argument("RigidBodySystem::setState: the number of bodies is different.");
+
+    time_ = state.time_;
+    for (size_t i = 0; i != bodies_.size(); ++i)
+    {
+        bodies_[i].state_ = state.motions_[i];
+        bodies_[i].torque_ = state.torques_[i];
+        bodies_[i].force_ = state.forces_[i];
+    }
+}
+//=================================================================================================//
 std::string RigidBodySystem::getRestartFilePath(UnsignedInt iteration_step)
 {
-    return IO::getEnvironment().RestartFolder() + "/rigid_bodies_rst_" + std::to_string(iteration_step) + ".xml";
+    IOEnvironment &io_environment = io_environment_ != nullptr ? *io_environment_ : IO::getEnvironment();
+    return io_environment.RestartFolder() + "/rigid_bodies_rst_" + std::to_string(iteration_step) + ".xml";
 }
 //=================================================================================================//
 void RigidBodySystem::writeStateToXml(UnsignedInt iteration_step)
@@ -329,8 +357,9 @@ void RigidBodySystem::writeStateToXml(UnsignedInt iteration_step)
         for (int k = 0; k != state.velocity_.size(); ++k)
             xml_parser.setAttributeToElement(element, "velocity_" + std::to_string(k), Real(state.velocity_[k]));
     }
-    fs::create_directories(IO::getEnvironment().RestartFolder());
-    xml_parser.writeToXmlFile(getRestartFilePath(iteration_step));
+    const std::string file_path = getRestartFilePath(iteration_step);
+    IOEnvironment::createFolderOfFile(file_path);
+    xml_parser.writeToXmlFile(file_path);
 }
 //=================================================================================================//
 void RigidBodySystem::readStateFromXml(UnsignedInt iteration_step)

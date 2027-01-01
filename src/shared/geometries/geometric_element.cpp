@@ -1,4 +1,5 @@
 #include "geometric_element.h"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -9,9 +10,7 @@ GeometricBox::GeometricBox(const Vecd &halfsize) : halfsize_(halfsize)
     {
         if (halfsize[i] < 0.0)
         {
-            std::cout << "\n Error: the GeometricBox half size must be positive! " << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "the GeometricBox half size must be positive";
         }
     }
 }
@@ -67,9 +66,7 @@ GeometricBall::GeometricBall(Real radius) : radius_(radius)
 {
     if (radius < 0.0)
     {
-        std::cout << "\n Error: the GeometricBall radius must be positive! " << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the GeometricBall radius must be positive";
     }
 }
 //=================================================================================================//

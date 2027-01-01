@@ -1,4 +1,5 @@
 #include "particle_generator_lattice.h"
+#include "sphinxsys_error.h"
 
 #include "adaptation.h"
 #include "base_body.h"
@@ -13,9 +14,8 @@ GeneratingMethod<Lattice>::GeneratingMethod(SPHBody &sph_body)
 {
     if (!initial_shape_.isValid())
     {
-        std::cout << "\n BaseParticleGeneratorLattice Error: initial_shape_ is invalid." << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        throw;
+        throw SPHError(__FILE__, __LINE__)
+            << "BaseParticleGeneratorLattice: initial_shape_ is invalid.";
     }
 }
 //=================================================================================================//

@@ -1,4 +1,5 @@
 #include "level_set_correction.hpp"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -51,10 +52,8 @@ LevelSetSignFromFine::LevelSetSignFromFine(
 {
     if (fine_resolution_level_ > data_mesh.ResolutionLevels() - 1)
     {
-        std::cout << "\nError: in" << type_name<LevelSetSignFromFine>()
-                  << ", the fine resolution level: " << fine_resolution_level_
-                  << " is not exist !" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "in " << type_name<LevelSetSignFromFine>()
+            << ", the fine resolution level: " << fine_resolution_level_ << " does not exist";
     }
 }
 //=================================================================================================//

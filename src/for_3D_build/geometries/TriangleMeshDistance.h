@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <stdexcept>
 #include <unordered_map>
 #include <vector>
 #include <cstdint>
@@ -352,8 +353,7 @@ inline tmd::Result tmd::TriangleMeshDistance::unsigned_distance(const std::array
 {
     if (!this->is_constructed)
     {
-        std::cout << "DistanceTriangleMesh error: not constructed." << std::endl;
-        exit(-1);
+        throw std::runtime_error("DistanceTriangleMesh error: not constructed.");
     }
 
     const Vec3d p(point[0], point[1], point[2]);
@@ -373,8 +373,7 @@ inline void tmd::TriangleMeshDistance::_construct()
 {
     if (this->triangles.size() == 0)
     {
-        std::cout << "DistanceTriangleMesh error: Empty triangle list." << std::endl;
-        exit(-1);
+        throw std::runtime_error("DistanceTriangleMesh error: Empty triangle list.");
     }
 
     // Build the tree containing the triangles
@@ -481,8 +480,7 @@ inline void tmd::TriangleMeshDistance::_build_tree(const int node_id, BoundingSp
 
     if (n_triangles == 0)
     {
-        std::cout << "DistanceTriangleMesh::_construct error: Empty leave." << std::endl;
-        exit(-1);
+        throw std::runtime_error("DistanceTriangleMesh::_construct error: Empty leave.");
     }
     else if (n_triangles == 1)
     {

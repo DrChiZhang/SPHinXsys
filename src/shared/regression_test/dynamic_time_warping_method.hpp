@@ -8,6 +8,7 @@
 #pragma once
 
 #include "dynamic_time_warping_method.h"
+#include "sphinxsys_error.h"
 
 //=================================================================================================//
 namespace SPH
@@ -27,9 +28,8 @@ StdVec<Real> RegressionTestDynamicTimeWarping<ObserveMethodType>::
 
         if (b_length > 1.2 * a_length || b_length < 0.8 * a_length)
         {
-            std::cout << "\n Error: please check the time step change, because the data length changed a lot !" << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__)
+                << "please check the time step change, because the data length changed a lot";
         }
 
         /** create a 2D vector with [a_length, b_length] to contain the local DTW distance value. */
@@ -63,9 +63,8 @@ void RegressionTestDynamicTimeWarping<ObserveMethodType>::setupTheTest()
 
     if ((this->number_of_run_ > 1) && (!fs::exists(dtw_distance_filefullpath_)))
     {
-        std::cout << "\n Error: the input file:" << dtw_distance_filefullpath_ << " is not exists" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the input file " << dtw_distance_filefullpath_
+            << " does not exist";
     }
 };
 //=================================================================================================//
@@ -182,10 +181,9 @@ void RegressionTestDynamicTimeWarping<ObserveMethodType>::resultTest()
     }
     else
     {
-        std::cout << "The DTW distance of " << this->quantity_name_
-                  << " between current result and this previous local result is beyond exception!" << std::endl;
-        std::cout << "Please try again. If it still post this sentence, the result is not correct!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "The DTW distance of " << this->quantity_name_
+            << " between current result and this previous local result is beyond expectation."
+            << " Please try again. If it still shows this sentence, the result is not correct";
     }
 };
 //=================================================================================================/

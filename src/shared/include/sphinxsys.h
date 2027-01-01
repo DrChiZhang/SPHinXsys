@@ -50,11 +50,18 @@
 #include "all_physical_dynamics.h"
 #include "all_regression_test_methods.h"
 #include "base_body_part.hpp"
+#include "environment_contact.h"
+#include "environment_flow.h"
+#include "environment_control.h"
+#include "environment_force.h"
+#include "environment_reduce.h"
+#include "environment_state.h"
 #include "parameterization.h"
 #include "particle_method_container.h"
 #include "sph_solver.h"
 #include "sph_system.hpp"
 #include "sphinxsys_entity.h"
+#include "system_state.h"
 
 #include "tbb/tick_count.h"
 typedef tbb::tick_count TickCount;

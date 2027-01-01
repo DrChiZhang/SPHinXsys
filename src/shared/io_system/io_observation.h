@@ -84,7 +84,7 @@ class ObservedQuantityRecording<DataType> : public BaseQuantityRecording
     {
         if (!header_written_)
         {
-            std::ofstream out_file(filefullpath_output_.c_str(), std::ios::out);
+            std::ofstream out_file = createFile(filefullpath_output_);
             out_file << "run_time" << "   ";
             DataType *interpolated_quantities = getObservedQuantity();
             for (size_t i = 0; i != number_of_observe_; ++i)
@@ -153,7 +153,7 @@ class ReducedQuantityRecording<LocalReduceMethodType> : public BaseQuantityRecor
     {
         if (!header_written_)
         {
-            std::ofstream out_file(filefullpath_output_.c_str(), std::ios::out);
+            std::ofstream out_file = createFile(filefullpath_output_);
             out_file << "\"run_time\"" << "   ";
             plt_engine_.writeAQuantityHeader(out_file, reduced_quantity_, quantity_name_);
             out_file << "\n";
@@ -203,7 +203,7 @@ class SingleVariableRecording : public BaseQuantityRecording
     {
         if (!header_written_)
         {
-            std::ofstream out_file(filefullpath_output_.c_str(), std::ios::out);
+            std::ofstream out_file = createFile(filefullpath_output_);
             out_file << "\"run_time\"" << "   ";
             plt_engine_.writeAQuantityHeader(out_file, variable_->getValue(), quantity_name_);
             out_file << "\n";

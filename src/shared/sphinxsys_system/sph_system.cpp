@@ -1,4 +1,5 @@
 #include "sph_system.hpp"
+#include "sphinxsys_error.h"
 
 #include "base_body_relation.h"
 #include "geometric_shape.h"
@@ -17,38 +18,24 @@ namespace po = boost::program_options;
 namespace SPH
 {
 //=================================================================================================//
-namespace
-{
-SharedPtr<tbb::global_control> &getTbbGlobalControlHolder()
-{
-    // Intentionally keep this alive until process termination to avoid
-    // static destruction-order issues inside oneTBB global control teardown.
-    static SharedPtr<tbb::global_control> *holder = new SharedPtr<tbb::global_control>();
-    return *holder;
-}
-} // namespace
-//=================================================================================================//
 SPHSystem::SPHSystem(BoundingBoxd system_domain_bounds, Real global_resolution, size_t number_of_threads)
-    : SPHSystem(true, system_domain_bounds, global_resolution, number_of_threads)
-{
-    writeSystemDomainShapeToVtp();
-}
+    : SPHSystem(true, system_domain_bounds, global_resolution, number_of_threads) {}
 //=================================================================================================//
 SPHSystem::SPHSystem(bool is_physical, BoundingBoxd system_domain_bounds,
                      Real global_resolution, size_t number_of_threads)
-    : system_name_("SPHSystem"),
+    : io_environment_(IO::createEnvironment()), system_name_("SPHSystem"),
       system_bounds_(system_domain_bounds.expand(global_resolution * 4)),
       global_resolution_(global_resolution),
       is_physical_(is_physical), run_particle_relaxation_(false), reload_particles_(false),
       restart_step_(0), generate_regression_data_(false), state_recording_(true)
 {
-    IO::initEnvironment();
-    IO::initLogger();
-    spdlog::set_level(static_cast<spdlog::level::level_enum>(log_level_));
     sv_physical_time_ = registerSystemVariable<Real>("PhysicalTime", 0.0);
     IO::getLogger()->info("The reference resolution of the SPHSystem is {}.", global_resolution_);
-    getTbbGlobalControlHolder() = std::make_shared<tbb::global_control>(
-        tbb::global_control::max_allowed_parallelism, number_of_threads);
+    if (number_of_threads < std::thread::hardware_concurrency())
+    {
+        thread_limit_ = std::make_shared<tbb::global_control>(
+            tbb::global_control::max_allowed_parallelism, number_of_threads);
+    }
 }
 //=================================================================================================//
 SPHSystem::~SPHSystem() = default;
@@ -56,19 +43,19 @@ SPHSystem::~SPHSystem() = default;
 void SPHSystem::writeSystemDomainShapeToVtp(Real scale_factor)
 {
     GeometricShapeBox domain_shape(system_bounds_, system_name_ + "Domain");
-    domain_shape.writeGeometricShapeBoxToVtp(scale_factor);
+    domain_shape.writeGeometricShapeBoxToVtp(
+        scale_factor, io_environment_->OutputFolder() + "/Shape" + domain_shape.Name() + ".vtp");
 }
 //=================================================================================================//
 void SPHSystem::setLogLevel(size_t log_level)
 {
     if (log_level < 0 || log_level > 6)
     {
-        std::cerr << "Log level must be between 0 and 6.\n";
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "log level must be between 0 and 6, but is " << log_level;
     }
 
     log_level_ = log_level;
-    spdlog::set_level(static_cast<spdlog::level::level_enum>(log_level_));
+    IO::getLogger()->set_level(static_cast<spdlog::level::level_enum>(log_level_));
 }
 //=================================================================================================//
 void SPHSystem::addRealBody(RealBody *real_body)
@@ -120,7 +107,7 @@ SPHSystem *SPHSystem::handleCommandlineOptions(int ac, char *av[])
         if (vm.count("help"))
         {
             std::cout << desc << "\n";
-            exit(0);
+            exit(0); // intended, the program is only asked for its options
         }
 
         if (vm.count("relax"))
@@ -133,11 +120,6 @@ SPHSystem *SPHSystem::handleCommandlineOptions(int ac, char *av[])
         {
             std::cout << "Particle relaxation was set to default ("
                       << run_particle_relaxation_ << ").\n";
-        }
-
-        if (run_particle_relaxation_)
-        {
-            IO::getEnvironment().reinitializeReloadFolder();
         }
 
         if (vm.count("reload"))
@@ -190,28 +172,23 @@ SPHSystem *SPHSystem::handleCommandlineOptions(int ac, char *av[])
 
         if (vm.count("log_level"))
         {
-            log_level_ = vm["log_level"].as<int>();
-            if (log_level_ < 0 || log_level_ > 6)
+            int log_level = vm["log_level"].as<int>();
+            if (log_level < 0 || log_level > 6)
             {
-                std::cerr << "Log level must be between 0 and 6.\n";
-                exit(1);
+                throw SPHError(__FILE__, __LINE__) << "log level must be between 0 and 6, but is " << log_level;
             }
+            log_level_ = log_level;
             std::cout << "Log level was set to " << log_level_ << ".\n";
-            spdlog::set_level(static_cast<spdlog::level::level_enum>(log_level_));
+            IO::getLogger()->set_level(static_cast<spdlog::level::level_enum>(log_level_));
         }
         else
         {
             std::cout << "Log level was set to default (info).\n";
         }
     }
-    catch (std::exception &e)
+    catch (const po::error &e)
     {
-        std::cerr << "error: " << e.what() << "\n";
-        exit(1);
-    }
-    catch (...)
-    {
-        std::cerr << "Exception of unknown type!\n";
+        throw SPHError(__FILE__, __LINE__) << "invalid command line: " << e.what();
     }
 
     return this;
@@ -222,7 +199,7 @@ RigidBodySystem &SPHSystem::getRigidBodySystem()
 {
     if (!rigid_body_system_keeper_.getPtr())
     {
-        rigid_body_system_keeper_.createPtr<RigidBodySystem>();
+        rigid_body_system_keeper_.createPtr<RigidBodySystem>()->setIOEnvironment(*io_environment_);
     }
     return *rigid_body_system_keeper_.getPtr();
 }
@@ -232,7 +209,6 @@ RelaxationSystem::RelaxationSystem(
     : SPHSystem(false, system_domain_bounds, global_resolution, number_of_threads)
 {
     system_name_ = "RelaxationSystem";
-    writeSystemDomainShapeToVtp();
 }
 //=================================================================================================//
 } // namespace SPH
