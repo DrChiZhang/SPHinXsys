@@ -94,3 +94,39 @@ TEST(environment_control, free_motion_without_forces)
     Vec3d translation = tanks.environments.getValue(MainExecutionPolicy{}, tanks.motion.dvTranslation(), 1);
     EXPECT_LT((translation - (velocity * time + 0.5 * default_gravity * time * (time + dt))).norm(), 1.0e-3);
 }
+
+TEST(environment_control, pendulum)
+{
+    Tanks tanks(2);
+    const Real mass = 2.0, length = 0.3, time = 3.0, dt = 0.001;
+    RigidBodyMassProperties properties{mass, 0.5 * tank, Vec3d(0.02, 0.02, 0.02).asDiagonal()};
+    tanks.motion.setFree(0, properties);
+    EnvironmentJoint joint;
+    joint.type_ = EnvironmentJointType::Hinge;
+    joint.position_ = 0.5 * tank + length * Vec3d(std::sin(0.1), std::cos(0.1), 0.0);
+    tanks.motion.setJoints({joint});
+    tanks.environments.setValue(MainExecutionPolicy{}, tanks.gravity.dvGravity(), 1, Vecd(0.0, -2.0, 0.0));
+    tanks.motion.startAverage();
+    for (int i = 0; i != 1000; ++i)
+        tanks.motion.exec(dt * 1.0e-3);
+    tanks.motion.finishAverage();
+    // the force in the direction of the gravity when released
+    const Real reduced = mass * length * length / (mass * length * length + 0.02);
+    Vec3d force = tanks.environments.getValue(
+        MainExecutionPolicy{}, tanks.environments.getVariableByName<Vec3d>("TankJointAverageForce"), 0);
+    EXPECT_NEAR(force[1], mass * (1.0 - reduced * std::sin(0.1) * std::sin(0.1)), 1.0e-3);
+    for (int i = 0; i != int(time / dt + 0.5); ++i)
+        tanks.motion.exec(dt);
+    for (UnsignedInt k = 0; k != 2; ++k)
+    {
+        const Real omega = std::sqrt(Real(k + 1) * mass * length / (mass * length * length + 0.02)) *
+                           (1.0 - 0.1 * 0.1 / 16.0);
+        Mat3d rotation = tanks.environments.getValue(MainExecutionPolicy{}, tanks.motion.dvRotation(), k);
+        // the angle from the vertical direction is initially 0.1
+        EXPECT_NEAR(0.1 + std::asin(rotation(0, 1)), 0.1 * std::cos(omega * (time + dt)), 1.5e-3);
+        Vec3d position = 0.5 * tank + tanks.environments.getValue(MainExecutionPolicy{}, tanks.motion.dvTranslation(), k) +
+                         rotation * (joint.position_ - 0.5 * tank);
+        EXPECT_LT((position - joint.position_).norm(), 1.0e-5);
+        EXPECT_NEAR(rotation(2, 2), 1.0, 1.0e-6);
+    }
+}

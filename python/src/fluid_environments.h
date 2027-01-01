@@ -45,6 +45,16 @@ struct SolidDescription
     bool is_moving = false;
     Vecd center = Vecd::Zero(); /**< of the rotation */
     Real density = 0.0;         /**< positive for a free body, which is moved by the liquid and the gravity */
+    Real max_force = 0.0;       /**< of the drive of a moving body with a density */
+    Real max_torque = 0.0;
+};
+
+struct JointDescription
+{
+    std::string type; /**< "fixed", "hinge", "slider" or "ball" */
+    std::string child, parent; /**< without a parent, the child is connected to the frame of the environment */
+    Vecd position = Vecd::Zero(), axis = Vecd::UnitZ();
+    Real damping = 0.0;
 };
 
 /** Everything is given in the frame of one environment. */
@@ -60,6 +70,7 @@ struct SceneDescription
     Real viscosity = 0.0; /**< dynamic viscosity */
     Vecd gravity = Vecd(0.0, 0.0, -9.81);
     StdVec<SolidDescription> solids;
+    StdVec<JointDescription> joints;
     bool has_forces = false; /**< compute the forces of the liquid on the solids */
     Real friction = 0.3;     /**< coefficient for contacts of free solids */
 };
@@ -120,7 +131,9 @@ class FluidEnvironments
     DataDescription orderedParticleData(const std::string &body, const std::string &name);
     /** "Gravity", "Origin", and for the solids "Velocity", "AngularVelocity", "Translation" and "Rotation",
      *  with the forces also "AverageForce" and "AverageTorque" of the last step,
-     *  with free solids also "ContactAverageForce" and "ContactAverageTorque".
+     *  with free solids also "ContactAverageForce" and "ContactAverageTorque",
+     *  for the drives "DriveAverageForce" and "DriveAverageTorque", and "TargetVelocity" and "TargetAngularVelocity",
+     *  and with one value for each joint "JointAverageForce" and "JointAverageTorque".
      *  "Mass" and "Inertia" can also be changed, they are zero for solids which are not free. */
     DataDescription environmentData(const std::string &name);
 

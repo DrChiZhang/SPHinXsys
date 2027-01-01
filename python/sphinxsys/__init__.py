@@ -45,7 +45,10 @@ class Scene:
         self._description.has_forces = forces
         self._description.friction = friction
         self._has_free_solids = False
+        self._with_density = set()
         self._solids = {}
+        self._driven = set()
+        self._joints = []
 
     def set_fluid(self, shape, density=1000.0, max_speed=1.0, viscosity=0.0):
         """``max_speed`` is the expected one. The artificial speed of sound is 10 times of it,
@@ -56,23 +59,48 @@ class Scene:
         self._description.max_speed = max_speed
         self._description.viscosity = viscosity
 
-    def add_solid(self, name, shape, moving=False, center=None, density=None):
+    def add_solid(self, name, shape, moving=False, center=None, density=None,
+                  max_force=None, max_torque=None):
         """A solid is fixed, moves with given velocities (``moving=True``) or is free (with a ``density``),
         so that it is moved by the liquid and the gravity. Moving solids rotate about ``center``, by default
         the center of the bounds of the shape, free ones about their mass center. Free solids need ``forces``,
-        which are computed also if this is not requested."""
+        which are computed also if this is not requested.
+
+        A solid with both, ``moving=True`` and a ``density``, is driven: it is accelerated to the given velocities,
+        but not with more than ``max_force`` and ``max_torque``, so that it is stopped by obstacles. Both are required."""
+        driven = moving and density is not None
+        if driven != (max_force is not None) or driven != (max_torque is not None):
+            raise Error(f"solid '{name}' needs max_force and max_torque if it is moving and has a density, and only then")
+        if driven and not (max_force > 0.0 and max_torque > 0.0):
+            raise Error(f"the maximum force and torque of solid '{name}' have to be positive")
         if density is not None:
             if not density > 0.0:
                 raise Error(f"the density of solid '{name}' has to be positive, but is {density}")
-            if moving or center is not None:
-                raise Error(f"solid '{name}' with a density is free, so that it can not have a given motion or center")
+            if not moving and center is not None:
+                raise Error(f"solid '{name}' is free and rotates about its mass center, so that no center can be given")
         if center is None:
             center = 0.5 * np.add(*shape.bounds)
-        self._description.add_solid(name, shape, moving, center, density or 0.0)
+        self._description.add_solid(name, shape, moving, center, density or 0.0, max_force or 0.0, max_torque or 0.0)
+        if driven:
+            self._driven.add(name)
         self._solids[name] = moving or density is not None
         if density is not None:
             self._description.has_forces = True
             self._has_free_solids = True
+            self._with_density.add(name)
+
+    def add_joint(self, type, child, parent=None, position=(0, 0, 0), axis=(0, 0, 1), damping=0.0):
+        """Connect two solids, or a solid with the frame of the environment, and return the index of the joint.
+
+        ``type`` is "fixed", "hinge" (rotation about ``axis``), "slider" (translation along ``axis``) or "ball".
+        The child needs a density. ``position`` is the connected point and ``axis`` moves with the parent.
+        ``damping`` is the torque, or force of a slider, for a unit of the velocity of the joint.
+        Connected solids have no contact with each other and may overlap."""
+        if child in self._solids and child not in self._with_density:
+            raise Error(f"the child '{child}' of a joint needs a density")
+        self._description.add_joint(type, child, parent or "", position, axis, damping)
+        self._joints.append(type)
+        return len(self._joints) - 1
 
     def build(self):
         return Simulation(self)
@@ -120,6 +148,8 @@ class Simulation:
         self._moving = dict(scene._solids)
         self._solid_index = {name: index for index, name in enumerate(self._moving)}
         self._has_forces = scene._description.has_forces
+        self._driven = set(scene._driven)
+        self._number_of_joints = len(scene._joints)
         self._has_free_solids = scene._has_free_solids
         self._simulation = _sphinxsys.Simulation(scene._description)
         self.fluid = _Body(self._simulation, "fluid")
@@ -191,7 +221,8 @@ class Simulation:
 
     @property
     def velocities(self):
-        """(environments, solids, 3), of the centers. Values of solids which do not move are ignored."""
+        """(environments, solids, 3), of the centers, which are the mass centers for solids with a density.
+        Values of solids which do not move are ignored."""
         return self._environment_data("Velocity")
 
     @property
@@ -231,6 +262,36 @@ class Simulation:
         return self._contact_data("ContactAverageTorque")
 
     @property
+    def target_velocities(self):
+        """(environments, solids, 3), of the ``center`` of driven solids"""
+        return self._environment_data("TargetVelocity")
+
+    @property
+    def target_angular_velocities(self):
+        """(environments, solids, 3), of driven solids"""
+        return self._environment_data("TargetAngularVelocity")
+
+    @property
+    def drive_forces(self):
+        """(environments, solids, 3), of the drives on driven solids, averaged over the last :meth:`step`."""
+        return self._environment_data("DriveAverageForce")
+
+    @property
+    def drive_torques(self):
+        """(environments, solids, 3), about the mass centers"""
+        return self._environment_data("DriveAverageTorque")
+
+    @property
+    def joint_forces(self):
+        """(environments, joints, 3), on the child at the connected point, averaged over the last :meth:`step`."""
+        return self._joint_data("JointAverageForce")
+
+    @property
+    def joint_torques(self):
+        """(environments, joints, 3), on the child in addition to the forces"""
+        return self._joint_data("JointAverageTorque")
+
+    @property
     def masses(self):
         """(environments, solids), zero for solids which are not free."""
         return self._environment_data("Mass")
@@ -262,13 +323,17 @@ class Simulation:
 
     def set_velocity(self, solid, velocity=(0.0, 0.0, 0.0), angular_velocity=(0.0, 0.0, 0.0), envs=None):
         """The velocities are kept until they are set again or the environment is reset.
-        For a free solid, they are only the initial ones."""
+        For a free solid, they are only the initial ones, and for a driven one those to be reached."""
         index = self._index_of_solid(solid)
         if not self._moving[solid]:
             raise Error(f"solid '{solid}' has been added without moving=True")
         entry = (index,)
-        self._set(self.velocities, entry, velocity, envs)
-        self._set(self.angular_velocities, entry, angular_velocity, envs)
+        if solid in self._driven:
+            self._set(self.target_velocities, entry, velocity, envs)
+            self._set(self.target_angular_velocities, entry, angular_velocity, envs)
+        else:
+            self._set(self.velocities, entry, velocity, envs)
+            self._set(self.angular_velocities, entry, angular_velocity, envs)
 
     # ------ observation, one value for each environment ------
     def energies(self):
@@ -302,6 +367,11 @@ class Simulation:
     def _contact_data(self, name):
         if not self._has_free_solids:
             raise Error("there are only contact forces for a scene with a free solid")
+        return self._environment_data(name)
+
+    def _joint_data(self, name):
+        if self._number_of_joints == 0:
+            raise Error("there is no joint")
         return self._environment_data(name)
 
     def _index_of_solid(self, solid):

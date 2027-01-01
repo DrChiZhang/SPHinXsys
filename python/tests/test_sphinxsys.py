@@ -281,7 +281,7 @@ class Simulation(unittest.TestCase):
         with self.assertRaisesRegex(sph.Error, "positive"):
             simulation.set_mass("raft", 0.0)
         with self.assertRaisesRegex(sph.Error, "is free"):
-            scene.add_solid("other", sph.sphere((0, 0, 0), 1), moving=True, density=1.0)
+            scene.add_solid("other", sph.sphere((0, 0, 0), 1), center=(0, 0, 0), density=1.0)
 
     def test_contact_of_solids(self):
         scene = sph.Scene(-WALL * np.ones(3), (2.4 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=3, friction=0.3)
@@ -330,6 +330,81 @@ class Simulation(unittest.TestCase):
         np.testing.assert_allclose(after[0], before[0], atol=1e-5)
         np.testing.assert_allclose(after[1], before[1], atol=1e-3)
         np.testing.assert_array_equal(velocity[0], 0.0)
+
+    def test_driven_solid_is_stopped(self):
+        scene = sph.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=3, gravity=(0, 0, -1))
+        scene.set_fluid(sph.box((0, 0, 0), (0.2, 1, 0.1)), density=1.0, max_speed=1.5)  # away from the tool
+        scene.add_solid("tank", tank((2, 1, 1)))
+        scene.add_solid("tool", sph.box((1.0, 0.3, 0.4), (1.4, 0.7, 0.7)), moving=True, density=2.0,
+                        max_force=0.5, max_torque=0.2, center=(1.0, 0.5, 0.55))
+        simulation = scene.build()
+        weight = 0.4 * 0.4 * 0.3 * 2.0
+        simulation.set_velocity("tool", [[0, 0, 0], [0.5, 0, 0], [0, 0, 0]], [[0, 0, 0], [0, 0, 0], [0, 0, 1.0]])
+        simulation.step(0.4)
+        translation = simulation.translations.numpy()[:, 1]
+        np.testing.assert_allclose(translation[0], 0.0, atol=1e-6)  # the gravity is balanced by the drive
+        np.testing.assert_allclose(simulation.drive_forces.numpy()[0, 1], [0, 0, weight], atol=1e-5)
+        self.assertAlmostEqual(simulation.velocities.numpy()[1, 1, 0], 0.5, places=5)
+        # the given point does not move, although the mass center rotates about it
+        angle = np.arcsin(simulation.rotations.numpy()[2, 1, 1, 0])
+        center = np.array([1.2, 0.5, 0.55]) + translation[2]
+        point = center - 0.2 * np.array([np.cos(angle), np.sin(angle), 0])
+        np.testing.assert_allclose(point, [1.0, 0.5, 0.55], atol=5e-3)  # with a delay at the start
+        self.assertAlmostEqual(simulation.angular_velocities.numpy()[2, 1, 2], 1.0, places=4)
+        simulation.step(1.4)
+        simulation.step(0.5)
+        translation = simulation.translations.numpy()[1, 1]
+        self.assertAlmostEqual(translation[0], 0.6, delta=0.2 * DP)  # at the wall
+        drive, contact = simulation.drive_forces.numpy()[1, 1], simulation.contact_forces.numpy()[1, 1]
+        self.assertAlmostEqual(np.linalg.norm(drive), 0.5, delta=0.01)
+        np.testing.assert_allclose(contact + drive, [0, 0, weight], atol=0.02)
+        simulation.reset([1])
+        np.testing.assert_allclose(simulation.target_velocities.numpy()[1], 0.0)
+        with self.assertRaisesRegex(sph.Error, "max_force"):
+            scene.add_solid("other", sph.sphere((0, 0, 0), 1), moving=True, density=1.0)
+        with self.assertRaisesRegex(sph.Error, "no joint"):
+            simulation.joint_forces
+
+    def test_joints(self):
+        scene = sph.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1.4 + WALL), DP, num_envs=2, gravity=(0, 0, -1))
+        scene.set_fluid(sph.box((0, 0, 0), (0.2, 1, 0.1)), density=1.0, max_speed=1.5)
+        scene.add_solid("tank", tank((2, 1, 1.4)))
+        scene.add_solid("gripper", sph.box((0.5, 0.4, 1.0), (0.7, 0.6, 1.2)), moving=True)
+        scene.add_solid("handle", sph.box((0.5, 0.4, 0.6), (0.7, 0.6, 1.0)), density=1.0)
+        scene.add_solid("blade", sph.box((0.5, 0.4, 0.4), (0.9, 0.6, 0.6)), density=1.0)
+        scene.add_solid("piston", sph.box((1.3, 0.4, 0.8), (1.5, 0.6, 1.0)), density=1.0)
+        self.assertEqual(scene.add_joint("fixed", "handle", "gripper", (0.6, 0.5, 1.0)), 0)
+        self.assertEqual(scene.add_joint("hinge", "blade", "handle", (0.6, 0.5, 0.6), (0, 1, 0), damping=0.02), 1)
+        scene.add_joint("slider", "piston", None, (1.4, 0.5, 0.9), (0, 0, 1), damping=0.02)
+        with self.assertRaisesRegex(sph.Error, "needs a density"):
+            scene.add_joint("ball", "tank", "blade")
+        simulation = scene.build()
+        masses = simulation.masses.numpy()[0]
+        np.testing.assert_allclose(masses, [0, 0, 0.016, 0.016, 0.008], rtol=1e-5)
+        simulation.set_velocity("gripper", (0.1, 0, 0), envs=[1])
+        simulation.step(0.5)
+        # with a terminal velocity m g / damping = 0.4 and a relaxation time of 0.4
+        velocity = simulation.velocities.numpy()
+        np.testing.assert_allclose(velocity[:, 4], [[0, 0, -0.4 * (1 - np.exp(-0.5 / 0.4))]] * 2, atol=2e-3)
+        np.testing.assert_allclose(velocity[1, 2], [0.1, 0, 0], atol=1e-3)
+        simulation.step(8.0)
+        # the blade swings slowly to the position below the hinge, its mass center is at a distance of 0.1414 from it
+        length = np.sqrt(0.02)
+        angle = 2 * np.arctan(np.tan(np.pi / 8) * np.exp(-8.5 * 0.016 * length / 0.02))
+        translation, rotation = simulation.translations.numpy(), simulation.rotations.numpy()
+        np.testing.assert_allclose(translation[0, 2], 0.0, atol=1e-3)
+        np.testing.assert_allclose(translation[1, 2] - translation[0, 2], [0.85, 0, 0], atol=2e-3)
+        np.testing.assert_allclose(translation[:, 3] - translation[:, 2],
+                                   [[length * np.sin(angle) - 0.1, 0, 0.1 - length * np.cos(angle)]] * 2, atol=2e-3)
+        np.testing.assert_allclose(rotation[:, 3, 1], [[0, 1, 0]] * 2, atol=1e-4)
+        force = simulation.joint_forces.numpy()
+        simulation.step(0.5)
+        force = simulation.joint_forces.numpy()
+        np.testing.assert_allclose(force[:, 0], [[0, 0, 0.032]] * 2, atol=3e-4)
+        np.testing.assert_allclose(force[:, 1], [[0, 0, 0.016]] * 2, atol=3e-4)
+        # the piston lies on the ground
+        np.testing.assert_allclose(simulation.contact_forces.numpy()[:, 4, 2], 0.008, rtol=0.05)
+        np.testing.assert_allclose(translation[:, 4], [[0, 0, -0.8]] * 2, atol=0.1 * DP)
 
     def test_divergence(self):
         undisturbed, simulation = dambreak(3), dambreak(3)

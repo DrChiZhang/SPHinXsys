@@ -44,6 +44,22 @@ EnvironmentMotionVariables::EnvironmentMotionVariables(
       dv_mass_(environments.registerVariable<Real>(
           body_name + "Mass", Real(0), components)),
       dv_inertia_(environments.registerVariable<Mat3d>(
-          body_name + "Inertia", Mat3d::Zero(), components)) {}
+          body_name + "Inertia", Mat3d::Zero(), components)),
+      dv_target_velocity_(environments.registerVariable<Vec3d>(
+          body_name + "TargetVelocity", Vec3d::Zero(), components)),
+      dv_target_angular_velocity_(environments.registerVariable<Vec3d>(
+          body_name + "TargetAngularVelocity", Vec3d::Zero(), components)),
+      dv_maximum_force_(environments.registerVariable<Real>(
+          body_name + "MaximumForce", Real(0), components)),
+      dv_maximum_torque_(environments.registerVariable<Real>(
+          body_name + "MaximumTorque", Real(0), components)),
+      dv_drive_impulse_(environments.registerVariable<Vec3d>(
+          body_name + "DriveImpulse", Vec3d::Zero(), components)),
+      dv_drive_angular_impulse_(environments.registerVariable<Vec3d>(
+          body_name + "DriveAngularImpulse", Vec3d::Zero(), components)),
+      dv_drive_average_force_(environments.registerVariable<Vec3d>(
+          body_name + "DriveAverageForce", Vec3d::Zero(), components)),
+      dv_drive_average_torque_(environments.registerVariable<Vec3d>(
+          body_name + "DriveAverageTorque", Vec3d::Zero(), components)) {}
 //=================================================================================================//
 } // namespace SPH

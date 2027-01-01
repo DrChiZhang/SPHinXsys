@@ -246,8 +246,12 @@ PYBIND11_MODULE(_sphinxsys, m)
         .def_readwrite("gravity", &SceneDescription::gravity)
         .def_readwrite("has_forces", &SceneDescription::has_forces)
         .def_readwrite("friction", &SceneDescription::friction)
-        .def("add_solid", [](SceneDescription &self, const std::string &name, const ShapePtr &shape, bool is_moving, const Vecd &center, Real density)
-             { self.solids.push_back({name, shape, is_moving, center, density}); });
+        .def("add_solid", [](SceneDescription &self, const std::string &name, const ShapePtr &shape, bool is_moving,
+                             const Vecd &center, Real density, Real max_force, Real max_torque)
+             { self.solids.push_back({name, shape, is_moving, center, density, max_force, max_torque}); })
+        .def("add_joint", [](SceneDescription &self, const std::string &type, const std::string &child, const std::string &parent,
+                             const Vecd &position, const Vecd &axis, Real damping)
+             { self.joints.push_back({type, child, parent, position, axis, damping}); });
 
     py::class_<Array>(m, "Array")
         .def_property_readonly("shape", [](const Array &self)

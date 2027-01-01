@@ -141,6 +141,16 @@ const SceneDescription &checkScene(const SceneDescription &scene)
                     (scene.bounds.upper_ - bounds.upper_).minCoeff() > -tolerance,
                 "solid '" + solid.name + "' is not inside of the bounds of the environment");
     }
+    StdVec<std::string> types{"fixed", "hinge", "slider", "ball"};
+    for (const JointDescription &joint : scene.joints)
+    {
+        require(std::find(types.begin(), types.end(), joint.type) != types.end(), "there is no joint type '" + joint.type + "'");
+        require(names.count(joint.child) == 1, "there is no solid '" + joint.child + "' for the joint");
+        require(joint.parent.empty() || names.count(joint.parent) == 1, "there is no solid '" + joint.parent + "' for the joint");
+        require(joint.parent != joint.child, "solid '" + joint.child + "' can not be connected to itself");
+        require(joint.axis.norm() > 0.0, "the axis of a joint must not be zero");
+        require(joint.damping >= 0.0, "the damping of a joint must not be negative");
+    }
     return scene;
 }
 //=================================================================================================//
@@ -435,8 +445,11 @@ class FluidEnvironments::Implementation
             {
                 is_any_free = scene_.has_forces = true;
                 motion_.setFree(n, motion_.computeMassProperties(n, scene_.solids[n].density));
+                if (scene_.solids[n].is_moving)
+                    motion_.setDriven(n, scene_.solids[n].center, scene_.solids[n].max_force, scene_.solids[n].max_torque);
             }
         }
+        setupJoints();
         if (scene_.has_forces)
             forces_ = makeUnique<Forces>(solids_, fluid_, motion_, scene_.viscosity > 0.0);
         if (is_any_free)
@@ -460,6 +473,29 @@ class FluidEnvironments::Implementation
     {
         Real viscous_speed = scene_.viscosity / scene_.density / fluid_.getSPHAdaptation().MinimumSmoothingLength();
         return SMAX(scene_.max_speed, viscous_speed);
+    };
+
+    void setupJoints()
+    {
+        auto find_solid = [&](const std::string &name)
+        {
+            for (UnsignedInt n = 0; n != scene_.solids.size(); ++n)
+                if (scene_.solids[n].name == name)
+                    return n;
+            return MaxUnsignedInt;
+        };
+        StdVec<EnvironmentJoint> joints;
+        for (const JointDescription &joint : scene_.joints)
+        {
+            EnvironmentJointType type = joint.type == "hinge"    ? EnvironmentJointType::Hinge
+                                        : joint.type == "slider" ? EnvironmentJointType::Slider
+                                        : joint.type == "ball"   ? EnvironmentJointType::Ball
+                                                                 : EnvironmentJointType::Fixed;
+            joints.push_back({type, find_solid(joint.child), find_solid(joint.parent),
+                              joint.position, joint.axis.normalized(), joint.damping});
+        }
+        if (!joints.empty())
+            motion_.setJoints(joints);
     };
 
     void setupBodyData(BodyData &data, SPHBody &body)
@@ -546,6 +582,7 @@ class FluidEnvironments::Implementation
             forces_->total_->startAverage();
         if (total_contact_force_)
             total_contact_force_->startAverage();
+        motion_.startAverage();
 
         bool is_last = false;
         for (double remaining = duration; !is_last;)
@@ -599,6 +636,7 @@ class FluidEnvironments::Implementation
             forces_->total_->finishAverage();
         if (total_contact_force_)
             total_contact_force_->finishAverage();
+        motion_.finishAverage();
         system_.svPhysicalTime().setValue(Real(time_));
         checkDivergence();
         synchronize(); // the data may be used by other libraries
@@ -712,7 +750,7 @@ class FluidEnvironments::Implementation
             return view;
         }
         return findVariable(environments_.AllVariables(), solids_.Name() + name, [&](auto &variable)
-                            { return getView(variable, {number, std::int64_t(motion_.NumberOfComponents())}); });
+                            { return getView(variable, {number, std::int64_t(variable.getWidth())}); });
     };
 
     void writeVtp(const std::string &folder)

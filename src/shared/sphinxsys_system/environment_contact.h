@@ -130,6 +130,7 @@ class EnvironmentContactCK : public BaseDynamics<void>
         Vec3d *translation = motion_.dvTranslation()->DelegatedData(ex_policy);
         Real *mass = motion_.dvMass()->DelegatedData(ex_policy);
         Real *radius = dv_radius_.DelegatedData(ex_policy);
+        UnsignedInt *is_excluded = motion_.dvIsContactExcluded()->DelegatedData(ex_policy);
         const UnsignedInt components = motion_.NumberOfComponents();
         const Real spacing = spacing_;
         // the largest distance of particles in contact is 2.24 spacings, the remainder is for the motion during an advection step
@@ -149,7 +150,8 @@ class EnvironmentContactCK : public BaseDynamics<void>
                 for (UnsignedInt c = 0; c != components; ++c)
                 {
                     const UnsignedInt m = k * components + c;
-                    if (m == m_i || !(mass[m] > Real(0) || mass[m_i] > Real(0)))
+                    if (m == m_i || !(mass[m] > Real(0) || mass[m_i] > Real(0)) ||
+                        is_excluded[component_id[i] * components + c] != 0)
                         continue;
                     const Real limit = radius[c] + search_radius;
                     is_near = is_near || (position - center[c] - translation[m]).squaredNorm() < limit * limit;
@@ -165,7 +167,8 @@ class EnvironmentContactCK : public BaseDynamics<void>
                                 !(depth[j] < spacing) || environment_id[j] != k)
                                 return;
                             const UnsignedInt m_j = k * components + component_id[j];
-                            if (m_j != m_i && (mass[m_i] > Real(0) || mass[m_j] > Real(0)) && end != begin + list_size_)
+                            if (m_j != m_i && (mass[m_i] > Real(0) || mass[m_j] > Real(0)) &&
+                                is_excluded[component_id[i] * components + component_id[j]] == 0 && end != begin + list_size_)
                                 list[end++] = j;
                         },
                         Vecd::Constant(search_radius));
