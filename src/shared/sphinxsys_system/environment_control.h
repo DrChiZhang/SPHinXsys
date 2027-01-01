@@ -121,12 +121,12 @@ class EnvironmentMechanicalEnergyCK : public TotalKineticEnergyCK
 
 /**
  * @class EnvironmentMotionVariables
- * @brief The motion of a rigid body in each environment, all in the frame of the environment.
+ * @brief The motion of the rigid components of a body in each environment, all in the frame of the environment.
  */
 class EnvironmentMotionVariables
 {
   public:
-    EnvironmentMotionVariables(Environments &environments, const std::string &body_name);
+    EnvironmentMotionVariables(Environments &environments, const std::string &body_name, UnsignedInt components);
     DiscreteVariable<Vec3d> *dvTranslation() { return dv_translation_; };
     DiscreteVariable<Mat3d> *dvRotation() { return dv_rotation_; };
     DiscreteVariable<Vec3d> *dvVelocity() { return dv_velocity_; };
@@ -142,6 +142,7 @@ class EnvironmentMotionVariables
  * @brief Move a solid body, e.g. a container, as a rigid body with the velocities given for each environment.
  * @details The velocities, which are kept until they are set again, are those of the center and the angular velocities.
  * The body rotates about the center, whose initial position is given in the frame of the environment.
+ * The body can have several components, each with its own center and motion.
  * The acceleration of the particles only includes that of the rotation with constant angular velocity.
  * To be defined after the normal direction is computed.
  * After the motion, the cell linked list of the body and the relations to it have to be updated.
@@ -151,17 +152,28 @@ class EnvironmentMotionCK : public EnvironmentMotionVariables, public BaseDynami
 {
     Environments &environments_;
     SPHBody &sph_body_;
-    Vec3d center_;
     BaseParticles &particles_;
-    DiscreteVariable<UnsignedInt> *dv_environment_id_;
+    UnsignedInt components_;
+    DiscreteVariable<Vec3d> dv_center_;
+    DiscreteVariable<UnsignedInt> *dv_environment_id_, *dv_component_id_;
     DiscreteVariable<Vecd> *dv_pos_, *dv_pos0_, *dv_vel_, *dv_acc_, *dv_n_, *dv_n0_;
 
   public:
     EnvironmentMotionCK(Environments &environments, SPHBody &solid_body, const Vecd &center)
-        : EnvironmentMotionVariables(environments, solid_body.Name()), BaseDynamics<void>(),
-          environments_(environments), sph_body_(solid_body), center_(upgradeToVec3d(center)),
-          particles_(solid_body.getBaseParticles()),
+        : EnvironmentMotionCK(environments, solid_body, StdVec<Vecd>{center}, [](const Vecd &)
+                              { return UnsignedInt(0); }){};
+
+    /** The function gives the component at the initial position in the frame of the environment. */
+    template <class ComponentFunction>
+    EnvironmentMotionCK(Environments &environments, SPHBody &solid_body, const StdVec<Vecd> &centers,
+                        const ComponentFunction &component_from_position)
+        : EnvironmentMotionVariables(environments, solid_body.Name(), centers.size()), BaseDynamics<void>(),
+          environments_(environments), sph_body_(solid_body), particles_(solid_body.getBaseParticles()),
+          components_(centers.size()),
+          dv_center_("Center", components_, [&](UnsignedInt c) -> Vec3d
+                     { return upgradeToVec3d(centers[c]); }),
           dv_environment_id_(environments.dvEnvironmentID(particles_)),
+          dv_component_id_(particles_.registerDiscreteVariable<UnsignedInt>("ComponentID", particles_.ParticlesBound())),
           dv_pos_(particles_.getVariableByName<Vecd>("Position")),
           dv_pos0_(particles_.registerStateVariableFrom<Vecd>("InitialPosition", "Position")),
           dv_vel_(particles_.registerStateVariable<Vecd>("Velocity")),
@@ -169,18 +181,34 @@ class EnvironmentMotionCK : public EnvironmentMotionVariables, public BaseDynami
           dv_n_(particles_.getVariableByName<Vecd>("NormalDirection")),
           dv_n0_(particles_.registerStateVariableFrom<Vecd>("InitialNormalDirection", "NormalDirection"))
     {
+        for (UnsignedInt i = 0; i != particles_.TotalRealParticles(); ++i)
+        {
+            UnsignedInt environment = dv_environment_id_->Data()[i];
+            Vecd position = dv_pos_->Data()[i] - environments.Tiling().Offset(environment);
+            dv_component_id_->Data()[i] = component_from_position(position);
+            if (dv_component_id_->Data()[i] >= components_)
+            {
+                throw SPHError(__FILE__, __LINE__) << "the particle at (" << position.transpose() << ") of body '"
+                                                   << solid_body.Name() << "' does not belong to any component";
+            }
+        }
+        particles_.addEvolvingVariable<UnsignedInt>("ComponentID");
         particles_.addEvolvingVariable<Vecd>("Velocity");
         particles_.addEvolvingVariable<Vecd>("Acceleration");
         particles_.addEvolvingVariable<Vecd>("NormalDirection");
     };
     virtual ~EnvironmentMotionCK() {};
 
-    void setVelocity(UnsignedInt environment, const Vec3d &velocity, const Vec3d &angular_velocity = Vec3d::Zero())
+    UnsignedInt NumberOfComponents() const { return components_; };
+
+    void setVelocity(UnsignedInt environment, const Vec3d &velocity,
+                     const Vec3d &angular_velocity = Vec3d::Zero(), UnsignedInt component = 0)
     {
-        environments_.setValue(ExecutionPolicy{}, dv_velocity_, environment, velocity);
-        environments_.setValue(ExecutionPolicy{}, dv_angular_velocity_, environment, angular_velocity);
+        environments_.setValue(ExecutionPolicy{}, dv_velocity_, environment, velocity, component);
+        environments_.setValue(ExecutionPolicy{}, dv_angular_velocity_, environment, angular_velocity, component);
     };
 
+    /** For all components of the first environment, then for those of the second one and so on. */
     void setVelocities(const StdVec<Vec3d> &velocities, const StdVec<Vec3d> &angular_velocities)
     {
         environments_.setValues(ExecutionPolicy{}, dv_velocity_, velocities);
@@ -188,10 +216,10 @@ class EnvironmentMotionCK : public EnvironmentMotionVariables, public BaseDynami
     };
 
     /** With respect to the initial pose. */
-    void setPose(UnsignedInt environment, const Vec3d &translation, const Mat3d &rotation)
+    void setPose(UnsignedInt environment, const Vec3d &translation, const Mat3d &rotation, UnsignedInt component = 0)
     {
-        environments_.setValue(ExecutionPolicy{}, dv_translation_, environment, translation);
-        environments_.setValue(ExecutionPolicy{}, dv_rotation_, environment, rotation);
+        environments_.setValue(ExecutionPolicy{}, dv_translation_, environment, translation, component);
+        environments_.setValue(ExecutionPolicy{}, dv_rotation_, environment, rotation, component);
     };
 
     virtual void exec(Real dt = 0.0) override
@@ -202,31 +230,35 @@ class EnvironmentMotionCK : public EnvironmentMotionVariables, public BaseDynami
         Mat3d *rotation = dv_rotation_->DelegatedData(ex_policy);
         Vec3d *velocity = dv_velocity_->DelegatedData(ex_policy);
         Vec3d *angular_velocity = dv_angular_velocity_->DelegatedData(ex_policy);
-        generic_for(ex_policy, IndexRange(0, environments_.NumberOfEnvironments()),
-                    [=](size_t k)
+        generic_for(ex_policy, IndexRange(0, environments_.NumberOfEnvironments() * components_),
+                    [=](size_t m)
                     {
-                        translation[k] += velocity[k] * dt;
-                        rotation[k] = rotate(rotation[k], angular_velocity[k] * dt);
+                        translation[m] += velocity[m] * dt;
+                        rotation[m] = rotate(rotation[m], angular_velocity[m] * dt);
                     });
 
         UnsignedInt *environment_id = dv_environment_id_->DelegatedData(ex_policy);
+        UnsignedInt *component_id = dv_component_id_->DelegatedData(ex_policy);
         Vecd *origin = environments_.dvOrigin()->DelegatedData(ex_policy);
         Vecd *pos = dv_pos_->DelegatedData(ex_policy), *pos0 = dv_pos0_->DelegatedData(ex_policy);
         Vecd *vel = dv_vel_->DelegatedData(ex_policy), *acc = dv_acc_->DelegatedData(ex_policy);
         Vecd *n = dv_n_->DelegatedData(ex_policy), *n0 = dv_n0_->DelegatedData(ex_policy);
-        const Vec3d center = center_;
+        Vec3d *center = dv_center_.DelegatedData(ex_policy);
+        const UnsignedInt components = components_;
         generic_for(ex_policy, IndexRange(0, particles_.TotalRealParticles()),
                     [=](size_t i)
                     {
                         const UnsignedInt k = environment_id[i];
-                        const Mat3d rotation_k = rotation[k];
-                        const Vec3d omega = angular_velocity[k];
-                        const Vec3d arm = rotation_k * (upgradeToVec3d(Vecd(pos0[i] - origin[k])) - center);
+                        const UnsignedInt c = component_id[i];
+                        const UnsignedInt m = k * components + c;
+                        const Mat3d rotation_m = rotation[m];
+                        const Vec3d omega = angular_velocity[m];
+                        const Vec3d arm = rotation_m * (upgradeToVec3d(Vecd(pos0[i] - origin[k])) - center[c]);
                         const Vec3d rotational_velocity = omega.cross(arm);
-                        pos[i] = origin[k] + degradeToVecd(Vec3d(center + translation[k] + arm));
-                        vel[i] = degradeToVecd(Vec3d(velocity[k] + rotational_velocity));
+                        pos[i] = origin[k] + degradeToVecd(Vec3d(center[c] + translation[m] + arm));
+                        vel[i] = degradeToVecd(Vec3d(velocity[m] + rotational_velocity));
                         acc[i] = degradeToVecd(Vec3d(omega.cross(rotational_velocity)));
-                        n[i] = degradeToVecd(Vec3d(rotation_k * upgradeToVec3d(n0[i])));
+                        n[i] = degradeToVecd(Vec3d(rotation_m * upgradeToVec3d(n0[i])));
                     });
     };
 

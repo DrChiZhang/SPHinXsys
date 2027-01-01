@@ -136,12 +136,20 @@ class Environments
     /** The origins of the environments in the frame of the system. */
     DiscreteVariable<Vecd> *dvOrigin() { return dv_origin_; };
 
+    /** The width is the number of values, called entries, for each environment. */
     template <typename DataType>
     DiscreteVariable<DataType> *registerVariable(
-        const std::string &name, const DataType &initial_value = ZeroData<DataType>::value)
+        const std::string &name, const DataType &initial_value = ZeroData<DataType>::value, UnsignedInt width = 1)
     {
-        return SPH::registerVariable<DiscreteVariable, DataType>(
-            all_variables_, all_variable_ptrs_, name, NumberOfEnvironments(), initial_value);
+        DiscreteVariable<DataType> *variable = findVariableByName<DataType>(all_variables_, name);
+        if (variable == nullptr)
+        {
+            variable = addVariableToAssemble<DataType, DiscreteVariable>(
+                all_variables_, all_variable_ptrs_, name, NumberOfEnvironments(), MultiEntryTag{}, width);
+            std::fill(variable->Data(), variable->Data() + variable->getTotalSize(), initial_value);
+        }
+        checkNumber(variable->getTotalSize(), width);
+        return variable;
     };
     template <typename DataType>
     DiscreteVariable<DataType> *getVariableByName(const std::string &name)
@@ -152,31 +160,32 @@ class Environments
     };
     DiscreteVariables &AllVariables() { return all_variables_; };
 
-    /** Values of all environments. */
+    /** Values of all environments, with the entries of an environment one after another. */
     template <class ExecutionPolicy, typename DataType>
     void setValues(const ExecutionPolicy &ex_policy, DiscreteVariable<DataType> *variable, const StdVec<DataType> &values)
     {
-        checkNumber(values.size());
+        checkNumber(values.size(), variable->getWidth());
         std::copy(values.begin(), values.end(), variable->Data());
         variable->finalizeLoadIn(ex_policy);
     };
 
     template <class ExecutionPolicy, typename DataType>
     void setValue(const ExecutionPolicy &ex_policy, DiscreteVariable<DataType> *variable,
-                  UnsignedInt environment, const DataType &value)
+                  UnsignedInt environment, const DataType &value, UnsignedInt entry = 0)
     {
-        checkEnvironment(environment);
+        checkEntry(environment, entry, variable->getWidth());
         variable->prepareForOutput(ex_policy);
-        variable->Data()[environment] = value;
+        variable->Data()[environment * variable->getWidth() + entry] = value;
         variable->finalizeLoadIn(ex_policy);
     };
 
     template <class ExecutionPolicy, typename DataType>
-    DataType getValue(const ExecutionPolicy &ex_policy, DiscreteVariable<DataType> *variable, UnsignedInt environment)
+    DataType getValue(const ExecutionPolicy &ex_policy, DiscreteVariable<DataType> *variable,
+                      UnsignedInt environment, UnsignedInt entry = 0)
     {
-        checkEnvironment(environment);
+        checkEntry(environment, entry, variable->getWidth());
         variable->prepareForOutput(ex_policy);
-        return variable->Data()[environment];
+        return variable->Data()[environment * variable->getWidth() + entry];
     };
 
     /** The time since the environment was started or reset. */
@@ -184,7 +193,8 @@ class Environments
     void setEnvironmentTime(UnsignedInt environment, Real time);
 
     void checkEnvironment(UnsignedInt environment) const;
-    void checkNumber(size_t number_of_values) const;
+    void checkEntry(UnsignedInt environment, UnsignedInt entry, UnsignedInt width) const;
+    void checkNumber(size_t number_of_values, UnsignedInt width) const;
 
   protected:
     SPHSystem &sph_system_;

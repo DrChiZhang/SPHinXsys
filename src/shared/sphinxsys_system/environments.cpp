@@ -227,12 +227,22 @@ void Environments::checkEnvironment(UnsignedInt environment) const
     }
 }
 //=================================================================================================//
-void Environments::checkNumber(size_t number_of_values) const
+void Environments::checkEntry(UnsignedInt environment, UnsignedInt entry, UnsignedInt width) const
 {
-    if (number_of_values != NumberOfEnvironments())
+    checkEnvironment(environment);
+    if (entry >= width)
     {
-        throw SPHError(__FILE__, __LINE__) << number_of_values << " values are given for "
-                                           << NumberOfEnvironments() << " environments";
+        throw SPHError(__FILE__, __LINE__) << "there is no entry " << entry << ", the variable has "
+                                           << width << " for each environment";
+    }
+}
+//=================================================================================================//
+void Environments::checkNumber(size_t number_of_values, UnsignedInt width) const
+{
+    if (number_of_values != size_t(NumberOfEnvironments()) * width)
+    {
+        throw SPHError(__FILE__, __LINE__) << number_of_values << " values are given for " << NumberOfEnvironments()
+                                           << " environments with " << width << " for each of them";
     }
 }
 //=================================================================================================//

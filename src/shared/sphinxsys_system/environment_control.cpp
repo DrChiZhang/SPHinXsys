@@ -23,10 +23,15 @@ EnvironmentMechanicalEnergyCK::EnvironmentMechanicalEnergyCK(SPHBody &sph_body, 
     quantity_name_ = "TotalMechanicalEnergy";
 }
 //=================================================================================================//
-EnvironmentMotionVariables::EnvironmentMotionVariables(Environments &environments, const std::string &body_name)
-    : dv_translation_(environments.registerVariable<Vec3d>(body_name + "Translation")),
-      dv_velocity_(environments.registerVariable<Vec3d>(body_name + "Velocity")),
-      dv_angular_velocity_(environments.registerVariable<Vec3d>(body_name + "AngularVelocity")),
-      dv_rotation_(environments.registerVariable<Mat3d>(body_name + "Rotation", Mat3d::Identity())) {}
+EnvironmentMotionVariables::EnvironmentMotionVariables(
+    Environments &environments, const std::string &body_name, UnsignedInt components)
+    : dv_translation_(environments.registerVariable<Vec3d>(
+          body_name + "Translation", Vec3d::Zero(), components)),
+      dv_velocity_(environments.registerVariable<Vec3d>(
+          body_name + "Velocity", Vec3d::Zero(), components)),
+      dv_angular_velocity_(environments.registerVariable<Vec3d>(
+          body_name + "AngularVelocity", Vec3d::Zero(), components)),
+      dv_rotation_(environments.registerVariable<Mat3d>(
+          body_name + "Rotation", Mat3d::Identity(), components)) {}
 //=================================================================================================//
 } // namespace SPH

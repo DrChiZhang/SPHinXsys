@@ -132,13 +132,16 @@ class EnvironmentState
         {
             for (auto &copy : copies)
             {
-                DataType *source = copy.copy_->DelegatedData(ExecutionPolicy{});
-                DataType *target = copy.variable_->DelegatedData(ExecutionPolicy{});
+                auto source = copy.copy_->DelegatedMultiEntryView(ExecutionPolicy{});
+                auto target = copy.variable_->DelegatedMultiEntryView(ExecutionPolicy{});
                 generic_for(ExecutionPolicy{}, IndexRange(0, environments),
                             [=](size_t k)
                             {
                                 if (is_selected[k] != 0)
-                                    target[k] = source[k];
+                                {
+                                    for (UnsignedInt entry = 0; entry != target.Width(); ++entry)
+                                        target[k][entry] = source[k][entry];
+                                }
                             });
             }
         };
