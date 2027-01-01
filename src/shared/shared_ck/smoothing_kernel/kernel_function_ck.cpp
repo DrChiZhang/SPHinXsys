@@ -12,7 +12,12 @@ KernelFunctionCK::KernelFunctionCK(Kernel &kernel)
       dimension_factor_2D_(kernel.DimensionFactor2D()),
       dimension_factor_3D_(kernel.DimensionFactor3D())
 {
-    const std::string name = kernel.Name();
+    // a tabulated kernel only interpolates the original one, which is evaluated directly here
+    const std::string tabulated = "Tabulated";
+    std::string name = kernel.Name();
+    if (name.rfind(tabulated, 0) == 0)
+        name.erase(0, tabulated.size());
+
     if (name == "Wendland2CKernel")
         function_type_ = FunctionType::WendlandC2;
     else if (name == "CubicBSpline")
