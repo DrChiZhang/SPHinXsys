@@ -113,8 +113,7 @@ T &SparseMeshField<PKG_SIZE>::checkOrganized(std::string func_name, T &value)
 {
     if (!is_organized_)
     {
-        std::cout << "\n Error: the mesh is not organized! (called from " << func_name << ")" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the mesh is not organized! (called from " << func_name << ")";
     }
     return value;
 }
@@ -143,9 +142,8 @@ DiscreteVariable<PackageData<DataType, PKG_SIZE>> *SparseMeshField<PKG_SIZE>::
 {
     if (!is_organized_)
     {
-        std::cout << "\n Error: the mesh variable '" << variable_name
-                  << "' is registered before the data packages are organized!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the mesh variable '" << variable_name
+                                           << "' is registered before the data packages are organized!";
     }
     return registerVariable<PackageVariable, DataType>(
         all_pkg_variables_, pkg_variable_ptrs_, variable_name, pkgs_bound_);
@@ -158,9 +156,8 @@ DiscreteVariable<DataType> *SparseMeshField<PKG_SIZE>::registerMetaVariable(
 {
     if (!is_organized_)
     {
-        std::cout << "\n Error: the meta variable '" << variable_name
-                  << "' is registered before the data packages are organized!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the meta variable '" << variable_name
+                                           << "' is registered before the data packages are organized!";
     }
     return registerVariable<DiscreteVariable, DataType>(
         all_meta_variables_, meta_variable_ptrs_, variable_name, pkgs_bound_, std::forward<Args>(args)...);
