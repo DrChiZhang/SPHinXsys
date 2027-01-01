@@ -16,7 +16,15 @@ from operator import add
 import mujoco
 import numpy as np
 
-from . import Error, box, cylinder
+from . import Error, box, cylinder, drawing
+
+
+class UnreachableError(Error):
+    """The robot can not follow a path in some environments, which are in the attribute ``environments``."""
+
+    def __init__(self, message, environments):
+        super().__init__(message)
+        self.environments = environments
 
 
 @dataclass(frozen=True)
@@ -127,6 +135,7 @@ class Cell:
         if not models:
             raise Error("the folder of the robot models has to be given by models or HYLE_ROBOT_MODELS")
         self._objects = {}
+        self._cameras = []
         self.spec = mujoco.MjSpec()
         option = self.spec.option
         option.timestep = timestep
@@ -150,7 +159,7 @@ class Cell:
         if root is None or len(gripper_spec.actuators) != 1:
             raise Error(f"{self.gripper.file}: the gripper needs a body '{self.gripper.root}' and one actuator")
         self._grip = gripper_spec.actuators[0].name
-        root.add_site(name="grasp", pos=self.gripper.grasp_position, quat=self._about_z(self.gripper.grasp_angle))
+        root.add_site(name="grasp", group=4, pos=self.gripper.grasp_position, quat=self._about_z(self.gripper.grasp_angle))
         attachment = arm_spec.site(self.arm.attachment)
         if attachment is None:
             raise Error(f"{self.arm.file}: there is no site '{self.arm.attachment}'")
@@ -194,6 +203,24 @@ class Cell:
             body.add_freejoint(name=name)
             self._objects[name] = center
 
+    def add_camera(self, name, position, target, fovy=45.0, up=(0.0, 0.0, 1.0), on_gripper=False):
+        """A camera at ``position`` looking at ``target``, in the frame of the environment or, with ``on_gripper``, in the
+        grasp frame, so that it does not depend on the type of the gripper. ``fovy`` is the vertical field of view in degrees."""
+        position, target = np.asarray(position, float), np.asarray(target, float)
+        back = (position - target) / np.linalg.norm(position - target)
+        right = np.cross(up, back)
+        right /= np.linalg.norm(right)
+        matrix = np.column_stack((right, np.cross(back, right), back))
+        body = self.spec.worldbody
+        if on_gripper:
+            body = self.spec.body("robot/gripper/" + self.gripper.root)
+            turn = rotation((0, 0, 1), self.gripper.grasp_angle)
+            position, matrix = self.gripper.grasp_position + turn @ position, turn @ matrix
+        quaternion = np.zeros(4)
+        mujoco.mju_mat2Quat(quaternion, matrix.ravel())
+        body.add_camera(name=name, pos=position, quat=quaternion, fovy=fovy)
+        self._cameras.append(name)
+
     def build(self, interval=0.01):
         """``interval`` is the time after which the motion and the forces are exchanged."""
         return RobotSimulation(self, interval)
@@ -204,7 +231,9 @@ class RobotSimulation:
     the latter a list with one entry for each environment."""
 
     def __init__(self, cell, interval):
-        self.objects = list(cell._objects)
+        self.cell = cell
+        self.objects, self.cameras = list(cell._objects), list(cell._cameras)
+        self.arm_joints = list(cell._joints)
         if not self.objects:
             raise Error("there is no object which can be moved by the robot")
         self.model = cell.spec.compile()
@@ -295,7 +324,7 @@ class RobotSimulation:
 
         The first pose can often be reached in several ways, of which some run into the limits of the joints later.
         The path is tried from ``starts`` positions around the home of the arm, and that with the slowest joints is taken.
-        :class:`hyle.Error` is raised if there is none, or none without a change of a joint by more than
+        :class:`UnreachableError` is raised if there is none, or none without a change of a joint by more than
         ``largest_change`` from one time to the next. The collision with objects is not checked."""
         positions, rotations = np.asarray(positions, float), np.asarray(rotations, float)
         offsets = np.random.default_rng(0).uniform(-1.0, 1.0, (starts, len(self._home)))
@@ -318,9 +347,10 @@ class RobotSimulation:
             return best, reached
 
         solutions = list(self._pool.map(solve, range(self.num_envs)))
-        for env, (path, reached) in enumerate(solutions):
-            if path is None:
-                raise Error(f"the robot can not follow the path in environment {env}, it reached {reached} of {len(positions)} poses")
+        failed = [env for env, (path, _) in enumerate(solutions) if path is None]
+        if failed:
+            raise UnreachableError("the robot can not follow the path in " + ", ".join(
+                f"environment {env}, it reached {solutions[env][1]} of {len(positions)} poses" for env in failed), failed)
         return np.stack([path for path, _ in solutions], axis=1)
 
     def _solve(self, data, position, matrix, joints, tolerance=1.0e-4, iterations=100):
@@ -378,6 +408,17 @@ class RobotSimulation:
         return np.array([data.qpos[self._qpos] for data in self.data])
 
     @property
+    def joint_limits(self):
+        """(joints of the arm, 2)"""
+        return self._range
+
+    @property
+    def torque_limits(self):
+        """Of the actuators of the arm, infinite if there are none"""
+        limited = self.model.actuator_forcelimited[self._ctrl].astype(bool)
+        return np.where(limited, self.model.actuator_forcerange[self._ctrl, 1], np.inf)
+
+    @property
     def joint_velocities(self):
         return np.array([data.qvel[self._qvel] for data in self.data])
 
@@ -390,6 +431,23 @@ class RobotSimulation:
         """Of the actuators, without those which compensate the weight of the robot"""
         return np.array([data.qfrc_actuator[self._qvel] for data in self.data])
 
+    @property
+    def gripper_closing(self):
+        """Measured, 0 is open and 1 closed. It does not reach 1 if there is an object between the fingers."""
+        stiffness = -self.model.actuator_biasprm[self._grip, 1]
+        gain = self.model.actuator_gainprm[self._grip, 0]
+        length = np.array([data.actuator_length[self._grip] for data in self.data])
+        return (length * stiffness / gain - self._open) / (self._closed - self._open)
+
+    def contacts(self, env):
+        """Pairs of bodies in contact and the normal force between them, as a dictionary"""
+        data, pairs, force = self.data[env], {}, np.zeros(6)
+        for k in range(data.ncon):
+            names = sorted(self.model.body(self.model.geom_bodyid[geom]).name for geom in data.contact[k].geom)
+            mujoco.mj_contactForce(self.model, data, k, force)
+            pairs[tuple(names)] = pairs.get(tuple(names), 0.0) + float(force[0])
+        return pairs
+
     def grasp_pose(self):
         """Position and rotation matrix of the grasp frame"""
         return (np.array([data.site_xpos[self._site] for data in self.data]),
@@ -401,23 +459,20 @@ class RobotSimulation:
         return (np.array([data.xpos[body] for data in self.data]),
                 np.array([data.xmat[body].reshape(3, 3) for data in self.data]))
 
-    def render(self, env=0, camera=None, width=640, height=480, water_color=(0.16, 0.47, 0.84, 1.0)):
+    def snapshot(self, env=0):
+        """What is needed to draw the environment later, see :func:`hyle.drawing.draw`: the positions of the joints and of the liquid"""
+        positions = self.liquid.fluid.ordered("Position").numpy()[env]
+        if "Active" in self.liquid.fluid.names:
+            positions = positions[self.liquid.fluid.ordered("Active").numpy()[env] > 0]
+        return self.data[env].qpos.copy(), positions.astype(np.float32)
+
+    def render(self, env=0, camera=None, width=640, height=480):
         """An image (height, width, 3) of the robot, the objects and the particles of the liquid, which are drawn as spheres.
 
         ``camera`` is the name of a camera in the model or a ``mujoco.MjvCamera``. Without a display, the environment
         variable MUJOCO_GL has to be egl."""
-        particles = self.liquid.fluid.particles_per_env
         if self._renderer is None or (self._renderer.width, self._renderer.height) != (width, height):
             if self._renderer is not None:
                 self._renderer.close()
-            self._renderer = mujoco.Renderer(self.model, height, width, max_geom=self.model.ngeom + particles + 1000)
-        self._renderer.update_scene(self.data[env], -1 if camera is None else camera)
-        scene, matrix = self._renderer.scene, np.eye(3).ravel()
-        size, color = np.full(3, 0.6 * self.liquid.spacing), np.array(water_color, np.float32)
-        positions = self.liquid.fluid.ordered("Position").numpy()[env].astype(float)
-        if "Active" in self.liquid.fluid.names:
-            positions = positions[self.liquid.fluid.ordered("Active").numpy()[env] > 0]
-        for position in positions[:scene.maxgeom - scene.ngeom]:
-            mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, size, position, matrix, color)
-            scene.ngeom += 1
-        return self._renderer.render()
+            self._renderer = drawing.create_renderer(self.model, self.liquid.fluid.particles_per_env, width, height)
+        return drawing.draw(self._renderer, self.model, self.data[env], self.snapshot(env)[1], self.liquid.spacing, camera)

@@ -99,6 +99,27 @@ for target in joints:
 - `simulation.render(env, camera)` draws the robot and the particles of the liquid.
 - The robot itself is not in contact with the liquid, and the planned path is not checked for collisions.
 - Liquid which falls out of the scene gets faster and faster until the simulation fails. Remove it with `scene.add_outlet()`.
+- `cell.add_camera(name, position, target)` adds a camera to the scene, or with `on_gripper=True` to the gripper.
+
+## Recording
+
+`hyle.recording.Recorder` writes episodes in the format IRE-v1. It needs `pyarrow` and `imageio-ffmpeg`.
+[examples/record_pouring.py](examples/record_pouring.py) is a complete example:
+
+```
+python examples/record_pouring.py <folder> <session id> 8                       # 8 episodes
+python tools/validate_ire.py <folder>/ire_v1/<session id>                       # checks the files, writes VALIDATION.md
+python tools/ire_views.py sft <folder>/ire_v1/<session id> <new folder>         # for imitation learning
+python tools/ire_views.py icl <folder>/ire_v1/<session id> <new folder>         # as context for a policy
+```
+
+- Call `log_step` before each action and `end_episode` at the end, and `log_inference` when a model computes actions.
+- Each row has the observation, the action and what was reached by it. The last row has only an observation.
+- Values which a real robot can not measure, such as the poses of objects, are in columns beginning with `privileged.`.
+  The converted data do not contain them.
+- The images are drawn by other processes after each episode, so that the simulation does not wait for them.
+- The view `sft` has the layout of a LeRobot dataset v2.1. It was not tested with the LeRobot package.
+- Water is drawn as small balls, so the images are not realistic.
 
 ## Examples
 

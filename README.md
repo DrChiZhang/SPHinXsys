@@ -41,6 +41,7 @@ The project is under development. The Python interface covers liquids and rigid 
 | Granular materials | – | yes |
 | Shells, muscles, heat and mass transfer | – | yes, partly on the CPU only |
 | Robot arms and grippers, simple images, computed by MuJoCo | yes | – |
+| Recorded episodes of robots for training | yes | – |
 
 What this means for the tasks we aim at:
 
@@ -61,6 +62,9 @@ weight of the water. From [python/examples/robot_pouring.py](python/examples/rob
 
 `hyle.robot` connects the liquid with [MuJoCo](https://github.com/google-deepmind/mujoco), which computes the robot and the
 contact with the objects. Arms and grippers are chosen by name, and other ones are added with a few lines. MuJoCo is optional.
+
+`hyle.recording` records episodes with the states and the images of several cameras, the actions, what was reached, and the result,
+successful or not. They can be converted to a dataset for imitation learning. See [python/README.md](python/README.md).
 
 ## Quick start
 
@@ -139,7 +143,7 @@ The scripts are in [python/validation](python/validation). All open problems are
 1. Correct the damping of floating objects and the motion of water at rest.
 2. Compare forces on tools with experiments.
 3. Bring granular and soft materials to the batched Python interface.
-4. Record the data of robots: states, actions, images and results.
+4. Add robot tasks with these materials: scooping, pressing and gripping.
 
 ## Differences from SPHinXsys
 
