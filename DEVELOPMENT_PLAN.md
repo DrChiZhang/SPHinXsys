@@ -45,8 +45,8 @@ Hyle 是本项目的名称，即基于 SPHinXsys、面向具身智能的多物�
 
 | 分支 | 内容 |
 |---|---|
-| `master`（fork） | 阶段 0～2 |
-| `dev/embeddable` | 阶段 3，尚未合入 `master` |
+| `master`（fork） | 阶段 0～3，2027-01-01 合入 |
+| `dev/embeddable` | 阶段 3 的开发分支，已合入 `master` |
 
 ## 遗留问题
 

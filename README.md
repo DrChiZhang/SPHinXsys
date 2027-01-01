@@ -145,8 +145,8 @@ of SPHinXsys and the cases in [tests](tests).
 
 ## Origin and citation
 
-SPHinXsys is developed by Xiangyu Hu and the contributors of the [original project](https://github.com/Xiangyu-Hu/SPHinXsys).
-Please cite their work if you use this software:
+Hyle is built on [SPHinXsys](https://github.com/Xiangyu-Hu/SPHinXsys), an open-source library.
+Please cite the following paper if you use this software:
 
 > C. Zhang, M. Rezavand, Y. Zhu, Y. Yu, D. Wu, W. Zhang, J. Wang, X. Hu,
 > "SPHinXsys: an open-source multi-physics and multi-resolution library based on smoothed particle hydrodynamics",
