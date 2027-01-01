@@ -133,6 +133,14 @@ bool EnvironmentShape::checkContain(const Vecd &probe_point, bool BOUNDARY_INCLU
            shape_->checkContain(tiling_.LocalPosition(probe_point, environment), BOUNDARY_INCLUDED);
 }
 //=================================================================================================//
+Vecd EnvironmentShape::findNormalDirection(const Vecd &probe_point)
+{
+    UnsignedInt environment = tiling_.EnvironmentFromPosition(probe_point);
+    return environment == tiling_.NumberOfEnvironments()
+               ? Shape::findNormalDirection(probe_point)
+               : shape_->findNormalDirection(tiling_.LocalPosition(probe_point, environment));
+}
+//=================================================================================================//
 Vecd EnvironmentShape::findClosestPoint(const Vecd &probe_point)
 {
     UnsignedInt environment = tiling_.EnvironmentFromPosition(probe_point);

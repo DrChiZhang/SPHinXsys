@@ -108,6 +108,8 @@ class EnvironmentShape : public Shape
     virtual bool isValid() override { return shape_->isValid(); };
     virtual bool checkContain(const Vecd &probe_point, bool BOUNDARY_INCLUDED = true) override;
     virtual Vecd findClosestPoint(const Vecd &probe_point) override;
+    /** From the local position, so that it is the same for all environments also if two surfaces have the same distance. */
+    virtual Vecd findNormalDirection(const Vecd &probe_point) override;
     virtual BoundingBoxd findBounds() override;
 
   protected:
@@ -133,7 +135,7 @@ class Environments
     UnsignedInt NumberOfEnvironments() const { return tiling_.NumberOfEnvironments(); };
     SPHSystem &getSPHSystem() { return sph_system_; };
 
-    /** After the particles are generated. The number of particles should not be changed during the simulation. */
+    /** After the particles are generated. Their number is only to be changed by EnvironmentFlowCK. */
     void addBody(SPHBody &sph_body);
     const StdVec<SPHBody *> &Bodies() const { return bodies_; };
     DiscreteVariable<UnsignedInt> *dvEnvironmentID(BaseParticles &particles);
