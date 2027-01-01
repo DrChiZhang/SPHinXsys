@@ -1,4 +1,4 @@
-# Python module
+# The Python package `hyle`
 
 Simulates a liquid with a free surface and solids (containers, tools, floating objects) in many environments
 at the same time. The data stay in the memory of the GPU and are shared with PyTorch without copying them.
@@ -9,7 +9,7 @@ Required are pybind11 and NumPy. PyTorch is optional.
 
 ```bash
 cmake -B build -DSPHINXSYS_BUILD_PYTHON_MODULE=ON ...   # other options as usual, e.g. SPHINXSYS_USE_SYCL for the GPU
-cmake --build build --target sphinxsys_python
+cmake --build build --target hyle_python
 PYTHONPATH=build/python python -m unittest discover -s python/tests
 ```
 
@@ -20,15 +20,15 @@ Use the Python of the build (`Python_EXECUTABLE`). The libraries of the SYCL com
 
 ```python
 import numpy as np
-import sphinxsys as sph
+import hyle
 import torch
 
 dp, wall = 0.01, 0.04  # m, distance of the particles and thickness of the walls
-cup = sph.box((-wall, -wall, -wall), (0.2 + wall, 0.2 + wall, 0.2)) - sph.box((0, 0, 0), (0.2, 0.2, 0.3))
+cup = hyle.box((-wall, -wall, -wall), (0.2 + wall, 0.2 + wall, 0.2)) - hyle.box((0, 0, 0), (0.2, 0.2, 0.3))
 
 # one environment, which is repeated 16 times
-scene = sph.Scene(lower=(-0.2, -0.2, -0.2), upper=(0.4, 0.4, 0.4), spacing=dp, num_envs=16)
-scene.set_fluid(sph.box((0, 0, 0), (0.2, 0.2, 0.1)), density=1000.0, max_speed=1.5, viscosity=1.0e-3)
+scene = hyle.Scene(lower=(-0.2, -0.2, -0.2), upper=(0.4, 0.4, 0.4), spacing=dp, num_envs=16)
+scene.set_fluid(hyle.box((0, 0, 0), (0.2, 0.2, 0.1)), density=1000.0, max_speed=1.5, viscosity=1.0e-3)
 scene.add_solid("cup", cup, moving=True, center=(0.1, 0.1, 0.0))
 simulation = scene.build()
 

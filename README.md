@@ -1,23 +1,26 @@
-# ![Logo](assets/logo.png) SPHinXsys for embodied AI
+# Hyle – a multi-physics engine for embodied AI
 
-A multi-physics simulation engine based on smoothed particle hydrodynamics (SPH), made to generate training data for robots
-that handle liquids, soft and granular materials.
+Hyle generates training data for robots that handle liquids, soft and granular materials.
+It is based on smoothed particle hydrodynamics (SPH). The name (/ˈhaɪli/, Greek ὕλη) is Aristotle's word for matter,
+which can take any form.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-This is a fork of [SPHinXsys](https://github.com/Xiangyu-Hu/SPHinXsys), not its official version.
-The numerical methods and most of the code come from that project. See [Origin and citation](#origin-and-citation).
+Hyle is an independent fork of [SPHinXsys](https://github.com/Xiangyu-Hu/SPHinXsys) and not affiliated with it.
+The numerical methods and most of the code come from that project, and the C++ library keeps its name.
+See [Origin and citation](#origin-and-citation).
 
 ![Water poured from a cup into a bowl in four environments](assets/pouring.png)
 
 *One scene in four environments computed at the same time, each with its own rotation speed of the cup.
-Side view of all particles, from [python/examples/pouring.py](python/examples/pouring.py).*
+More than 99 % of the water ends in the bowl up to 2.3 rad/s, and 94 % at 3 rad/s. Side view of all particles, from
+[python/examples/pouring.py](python/examples/pouring.py).*
 
 ## Why
 
 Pouring, stirring, scooping and handling tissue depend on physics that simulators of rigid bodies leave out.
 SPH describes liquids, elastic solids and granular materials with the same kind of particles, so splashing, large deformation
-and contact do not need remeshing. The aims of this project are:
+and contact do not need remeshing. The aims of Hyle are:
 
 - **Physics that can be checked.** Results are compared with experiments and analytical solutions, and deviations are published.
 - **Many environments on one GPU.** They run as one batch, and each one is controlled, observed and reset on its own.
@@ -56,7 +59,7 @@ PyTorch is optional. There is no pip package yet.
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release -DSPHINXSYS_2D=OFF -DSPHINXSYS_BUILD_TESTS=OFF -DSPHINXSYS_BUILD_PYTHON_MODULE=ON
-cmake --build build --target sphinxsys_python -j
+cmake --build build --target hyle_python -j
 PYTHONPATH=build/python python python/examples/pouring.py 4
 ```
 
@@ -71,14 +74,14 @@ where `sm_90` stands for an H100. Only this combination has been tested.
 
 ```python
 import numpy as np
-import sphinxsys as sph
+import hyle
 import torch
 
 dp, wall = 0.01, 0.04  # m, distance of the particles and thickness of the walls
-cup = sph.box((-wall, -wall, -wall), (0.2 + wall, 0.2 + wall, 0.2)) - sph.box((0, 0, 0), (0.2, 0.2, 0.3))
+cup = hyle.box((-wall, -wall, -wall), (0.2 + wall, 0.2 + wall, 0.2)) - hyle.box((0, 0, 0), (0.2, 0.2, 0.3))
 
-scene = sph.Scene(lower=(-0.2, -0.2, -0.2), upper=(0.4, 0.4, 0.4), spacing=dp, num_envs=16)
-scene.set_fluid(sph.box((0, 0, 0), (0.2, 0.2, 0.1)), density=1000.0, max_speed=1.5, viscosity=1.0e-3)
+scene = hyle.Scene(lower=(-0.2, -0.2, -0.2), upper=(0.4, 0.4, 0.4), spacing=dp, num_envs=16)
+scene.set_fluid(hyle.box((0, 0, 0), (0.2, 0.2, 0.1)), density=1000.0, max_speed=1.5, viscosity=1.0e-3)
 scene.add_solid("cup", cup, moving=True, center=(0.1, 0.1, 0.0))
 simulation = scene.build()
 
@@ -106,7 +109,7 @@ Dam break on one H100, particles of the liquid only, without control and observa
 | 1 000 | 256 | 283 000 |
 
 These are acoustic time steps, of which one second of simulated time needs thousands. As an example, 2.5 s of pouring with
-four environments (1872 particles of water in each) took 15 931 steps and 5.8 s on a shared GPU.
+four environments (1872 particles of water in each) took 15 892 steps and 5.7 s on a shared GPU.
 
 ## How far the results can be trusted
 

@@ -3,15 +3,15 @@ import sys
 
 import numpy as np
 
-import sphinxsys as sph
+import hyle
 
 num_envs = int(sys.argv[1]) if len(sys.argv) > 1 else 8
 dp, wall = 0.005, 0.02  # m
 size, height = 0.08, 0.1  # m, inside of the cup
 
-cup = (sph.box((-wall, -wall, -wall), (size + wall, size + wall, height))
-       - sph.box((0, 0, 0), (size, size, height + wall)))
-scene = sph.Scene(lower=(-0.05, -0.05, -0.05), upper=(0.13, 0.13, 0.2), spacing=dp, num_envs=num_envs)
+cup = (hyle.box((-wall, -wall, -wall), (size + wall, size + wall, height))
+       - hyle.box((0, 0, 0), (size, size, height + wall)))
+scene = hyle.Scene(lower=(-0.05, -0.05, -0.05), upper=(0.13, 0.13, 0.2), spacing=dp, num_envs=num_envs)
 scene.set_fluid(density=1000.0, max_speed=1.8, viscosity=1.0e-3)  # no liquid at the start, other than in the faucet
 scene.add_solid("cup", cup)
 scene.add_inlet("faucet", position=(0.04, 0.04, 0.17), direction=(0, 0, -1), radius=0.012, volume=6.0e-4)

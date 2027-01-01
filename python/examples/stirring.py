@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-import sphinxsys as sph
+import hyle
 
 num_envs = int(sys.argv[1]) if len(sys.argv) > 1 else 8
 folder = sys.argv[2] if len(sys.argv) > 2 else None
@@ -16,14 +16,14 @@ dp = 0.004  # m
 wall = 4 * dp
 radius, height, water_height = 0.06, 0.08, 0.05
 
-scene = sph.Scene(lower=(-radius - wall,) * 2 + (-wall,), upper=(radius + wall,) * 2 + (0.14,), spacing=dp, num_envs=num_envs)
-scene.set_fluid(sph.cylinder((0, 0, 0), (0, 0, water_height), radius), density=1000.0, max_speed=1.0, viscosity=1.0e-3)
-scene.add_solid("bowl", sph.cylinder((0, 0, -wall), (0, 0, height), radius + wall)
-                - sph.cylinder((0, 0, 0), (0, 0, height + dp), radius))
+scene = hyle.Scene(lower=(-radius - wall,) * 2 + (-wall,), upper=(radius + wall,) * 2 + (0.14,), spacing=dp, num_envs=num_envs)
+scene.set_fluid(hyle.cylinder((0, 0, 0), (0, 0, water_height), radius), density=1000.0, max_speed=1.0, viscosity=1.0e-3)
+scene.add_solid("bowl", hyle.cylinder((0, 0, -wall), (0, 0, height), radius + wall)
+                - hyle.cylinder((0, 0, 0), (0, 0, height + dp), radius))
 rod_position = 0.03
-scene.add_solid("rod", sph.cylinder((rod_position, 0, 0.012), (rod_position, 0, 0.13), 0.008), moving=True, center=(0, 0, 0))
-scene.add_solid("light ball", sph.sphere((-0.03, 0.02, water_height), 0.012), density=300.0)
-scene.add_solid("heavy ball", sph.sphere((-0.03, -0.02, 0.0125), 0.012), density=2500.0)
+scene.add_solid("rod", hyle.cylinder((rod_position, 0, 0.012), (rod_position, 0, 0.13), 0.008), moving=True, center=(0, 0, 0))
+scene.add_solid("light ball", hyle.sphere((-0.03, 0.02, water_height), 0.012), density=300.0)
+scene.add_solid("heavy ball", hyle.sphere((-0.03, -0.02, 0.0125), 0.012), density=2500.0)
 simulation = scene.build()
 
 speeds = np.linspace(2.0, 8.0, num_envs)  # rad/s

@@ -1,6 +1,6 @@
 /**
  * @file 	module.cpp
- * @brief 	The compiled part of the Python package, see sphinxsys/__init__.py for the user interface.
+ * @brief 	The compiled part of the Python package, see hyle/__init__.py for the user interface.
  * @author	Chi Zhang and Xiangyu Hu
  */
 #include "fluid_environments.h"
@@ -185,12 +185,12 @@ void setLog(const std::string &level, const std::string &file)
 {
     auto sink = file.empty() ? spdlog::sink_ptr(std::make_shared<spdlog::sinks::stderr_sink_mt>())
                              : spdlog::sink_ptr(std::make_shared<spdlog::sinks::basic_file_sink_mt>(file));
-    auto logger = std::make_shared<spdlog::logger>("sphinxsys", sink);
+    auto logger = std::make_shared<spdlog::logger>("hyle", sink);
     logger->set_level(spdlog::level::from_str(level));
     IO::setLogger(logger);
 }
 
-PYBIND11_MODULE(_sphinxsys, m)
+PYBIND11_MODULE(_hyle, m)
 {
     setLog("warning", "");
     m.def("set_log", &setLog, py::arg("level") = "warning", py::arg("file") = "");

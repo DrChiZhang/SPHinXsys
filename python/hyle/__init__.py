@@ -7,14 +7,14 @@ import sys
 
 import numpy as np
 
-from . import _sphinxsys
-from ._sphinxsys import Array, DivergenceError, Error, Shape, box, cylinder, mesh, set_log, sphere
+from . import _hyle
+from ._hyle import Array, DivergenceError, Error, Shape, box, cylinder, mesh, set_log, sphere
 
 __all__ = ["Array", "DivergenceError", "Error", "Scene", "Shape", "Simulation",
            "box", "cylinder", "mesh", "set_log", "sphere", "uses_gpu"]
 
 #: Whether the package is built for the GPU.
-uses_gpu = _sphinxsys.uses_gpu
+uses_gpu = _hyle.uses_gpu
 
 
 def _wait_for_torch():
@@ -36,7 +36,7 @@ class Scene:
     """
 
     def __init__(self, lower, upper, spacing, num_envs=1, gravity=(0.0, 0.0, -9.81), gap=0.0, forces=False, friction=0.3):
-        self._description = _sphinxsys.SceneDescription()
+        self._description = _hyle.SceneDescription()
         self._description.set_bounds(lower, upper)
         self._description.spacing = spacing
         self._description.environments = num_envs
@@ -178,7 +178,7 @@ class Simulation:
         self._number_of_joints = len(scene._joints)
         self._has_free_solids = scene._has_free_solids
         self._inlet_index = {name: index for index, name in enumerate(scene._inlets)}
-        self._simulation = _sphinxsys.Simulation(scene._description)
+        self._simulation = _hyle.Simulation(scene._description)
         self.fluid = _Body(self._simulation, "fluid")
         self.solids = _Body(self._simulation, "solids")
 

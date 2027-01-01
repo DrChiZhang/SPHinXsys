@@ -250,3 +250,4 @@
   - 下一步建议：先查固体表面的压力和受力（给定垂荡运动，测量附加质量和阻尼系数并与势流解比较），再处理静止水的噪声。两者都可能改动求解格式，需要完整回归。
 - 2027-01-01：整理。执行记录移到本文件；3.1 当时漏查了 `.hxx` 文件，稀疏网格 `sparse_mesh_field.hxx` 中还有 3 处 `exit(1)`，现已改为异常。
   - 测试：CPU 3D 104 个全部通过；GPU 21 个中 19 个通过，失败的是 2.7 的两个；CPU 2D 104 个中 101 个通过，失败的是 `test_0d_regression_test_sycl`、`test_2d_static_confinement` 和 `test_2d_two_phase_dambreak`。后两个各重复 6 次，分别失败 2 次和 3 次，都是回归判据未通过。
+- 2027-01-01：项目定名 Hyle，Python 包由 `sphinxsys` 改为 `hyle`，CMake 目标由 `sphinxsys_python` 改为 `hyle_python`。此前的记录仍用旧名。倒水示例把碗向左移 3 cm：原来杯口转轴几乎在碗沿正上方，末尾的慢速水流落在碗壁上溅出，容易被误认为泄漏。

@@ -11,7 +11,7 @@ import time
 import numpy as np
 import torch
 
-import sphinxsys as sph
+import hyle
 
 dp, output = float(sys.argv[1]), sys.argv[2]
 max_speed = float(sys.argv[3]) if len(sys.argv) > 3 else 4.0  # m/s, the speed of sound is 10 times of it
@@ -28,10 +28,10 @@ levels = (0.021, 0.061, 0.101, 0.141)
 sensors = torch.tensor([[front, 0.471, z] for z in levels] + [[front + x, 0.471, 0.161] for x in levels])
 normals = torch.tensor([[-1.0, 0.0, 0.0]] * 4 + [[0.0, 0.0, 1.0]] * 4)
 
-scene = sph.Scene(-wall * np.ones(3), size + (wall, wall, 0.5), dp)
-scene.set_fluid(sph.box((0, 0, 0), (1.228, 1.0, 0.55)), max_speed=max_speed, viscosity=viscosity)
-scene.add_solid("tank", sph.box(-wall * np.ones(3), size + (wall, wall, 0)) - sph.box((0, 0, 0), size + (0, 0, dp)))
-scene.add_solid("obstacle", sph.box((front, 0.295, 0), (back, 0.698, 0.161)))
+scene = hyle.Scene(-wall * np.ones(3), size + (wall, wall, 0.5), dp)
+scene.set_fluid(hyle.box((0, 0, 0), (1.228, 1.0, 0.55)), max_speed=max_speed, viscosity=viscosity)
+scene.add_solid("tank", hyle.box(-wall * np.ones(3), size + (wall, wall, 0)) - hyle.box((0, 0, 0), size + (0, 0, dp)))
+scene.add_solid("obstacle", hyle.box((front, 0.295, 0), (back, 0.698, 0.161)))
 scene.add_outlet((-wall, -wall, 1.4), size + (wall, wall, 0.5))  # above the open roof
 simulation = scene.build()
 

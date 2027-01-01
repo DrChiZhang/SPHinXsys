@@ -1,4 +1,6 @@
-# 基础能力开发计划
+# Hyle 基础能力开发计划
+
+Hyle 是本项目的名称，即基于 SPHinXsys、面向具身智能的多物理引擎。C++ 库、命名空间和 CMake 选项仍用 SPHinXsys 的名称，以便合并上游更新。
 
 分支：`dev/foundation`（阶段 0～2），`dev/embeddable`（阶段 3）。起点：`914ac4384`。制定日期：2027-01-01。
 

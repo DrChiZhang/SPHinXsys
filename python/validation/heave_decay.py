@@ -11,7 +11,7 @@ import time
 import numpy as np
 import torch
 
-import sphinxsys as sph
+import hyle
 
 dp, drop, output = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
 max_speed = float(sys.argv[4]) if len(sys.argv) > 4 else 3.0  # m/s, the speed of sound is 10 times of it
@@ -24,10 +24,10 @@ start_height = dp * round((depth + drop) / dp)  # on the lattice
 center = np.array([width / 2, width / 2, start_height])
 size = np.array([width, width, depth + 0.4])
 
-scene = sph.Scene(-wall * np.ones(3), size + (wall, wall, 0), dp, gravity=(0, 0, -gravity))
-scene.set_fluid(sph.box((0, 0, 0), (width, width, depth)), density=density, max_speed=max_speed, viscosity=1.0e-3)
-scene.add_solid("tank", sph.box(-wall * np.ones(3), size + (wall, wall, 0)) - sph.box((0, 0, 0), size + (0, 0, dp)))
-scene.add_solid("sphere", sph.sphere(center, radius), moving=True, center=center, density=density / 2, max_force=1.0e4, max_torque=1.0e3)
+scene = hyle.Scene(-wall * np.ones(3), size + (wall, wall, 0), dp, gravity=(0, 0, -gravity))
+scene.set_fluid(hyle.box((0, 0, 0), (width, width, depth)), density=density, max_speed=max_speed, viscosity=1.0e-3)
+scene.add_solid("tank", hyle.box(-wall * np.ones(3), size + (wall, wall, 0)) - hyle.box((0, 0, 0), size + (0, 0, dp)))
+scene.add_solid("sphere", hyle.sphere(center, radius), moving=True, center=center, density=density / 2, max_force=1.0e4, max_torque=1.0e3)
 simulation = scene.build()
 index = simulation.solid_names.index("sphere")
 volume = simulation.masses.numpy()[0, index] / (density / 2)

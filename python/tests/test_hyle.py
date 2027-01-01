@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-import sphinxsys as sph
+import hyle
 
 try:
     import torch
@@ -16,26 +16,26 @@ except ImportError:
 
 DP = 0.05
 WALL = 4 * DP
-TOLERANCE = 1.0e-4 if sph.uses_gpu else 1.0e-9  # round-off errors, which grow with the flow
+TOLERANCE = 1.0e-4 if hyle.uses_gpu else 1.0e-9  # round-off errors, which grow with the flow
 
 
 def tank(inner):
     inner = np.array(inner)
-    return sph.box(-WALL * np.ones(3), inner + WALL) - sph.box(np.zeros(3), inner)
+    return hyle.box(-WALL * np.ones(3), inner + WALL) - hyle.box(np.zeros(3), inner)
 
 
 def dambreak(num_envs, moving=False, viscosity=0.0):
     size = np.array([0.8, 0.4, 0.8])
     margin = WALL + (0.3 if moving else 0.0)
-    scene = sph.Scene(-margin * np.ones(3), size + margin, DP, num_envs, gravity=(0, 0, -1))
-    scene.set_fluid(sph.box((0, 0, 0), (0.4, 0.4, 0.4)), density=1.0, max_speed=2.0, viscosity=viscosity)
+    scene = hyle.Scene(-margin * np.ones(3), size + margin, DP, num_envs, gravity=(0, 0, -1))
+    scene.set_fluid(hyle.box((0, 0, 0), (0.4, 0.4, 0.4)), density=1.0, max_speed=2.0, viscosity=viscosity)
     scene.add_solid("tank", tank(size), moving=moving)
     return scene.build()
 
 
 class Shapes(unittest.TestCase):
     def test_contains(self):
-        shape = sph.box((0, 0, 0), (1, 1, 1)) - sph.sphere((0.5, 0.5, 0.5), 0.2) + sph.cylinder((2, 0, 0), (2, 0, 3), 0.5)
+        shape = hyle.box((0, 0, 0), (1, 1, 1)) - hyle.sphere((0.5, 0.5, 0.5), 0.2) + hyle.cylinder((2, 0, 0), (2, 0, 3), 0.5)
         gc.collect()  # the parts are kept by the combination
         self.assertTrue(shape.contains((0.1, 0.1, 0.1)))
         self.assertFalse(shape.contains((0.5, 0.5, 0.6)))
@@ -43,22 +43,22 @@ class Shapes(unittest.TestCase):
         self.assertFalse(shape.contains((2.3, 0.3, 3.1)))
         lower, upper = shape.bounds
         np.testing.assert_allclose(upper, (2.5, 1, 3), atol=1e-5)
-        lower, upper = (sph.box((0, 0, 0), (1, 1, 1)) - sph.box((0.2, 0.2, 0.2), (0.8, 0.8, 2))).bounds
+        lower, upper = (hyle.box((0, 0, 0), (1, 1, 1)) - hyle.box((0.2, 0.2, 0.2), (0.8, 0.8, 2))).bounds
         np.testing.assert_allclose(upper, (1, 1, 1), atol=1e-6)
 
     def test_errors(self):
-        with self.assertRaisesRegex(sph.Error, "positive"):
-            sph.box((0, 0, 0), (1, 0, 1))
-        with self.assertRaisesRegex(sph.Error, "no file"):
-            sph.mesh("missing.stl")
-        scene = sph.Scene((0, 0, 0), (1, 1, 1), DP)
-        with self.assertRaisesRegex(sph.Error, "no fluid"):
+        with self.assertRaisesRegex(hyle.Error, "positive"):
+            hyle.box((0, 0, 0), (1, 0, 1))
+        with self.assertRaisesRegex(hyle.Error, "no file"):
+            hyle.mesh("missing.stl")
+        scene = hyle.Scene((0, 0, 0), (1, 1, 1), DP)
+        with self.assertRaisesRegex(hyle.Error, "no fluid"):
             scene.build()
-        scene.set_fluid(sph.box((0, 0, 0), (0.4, 0.4, 0.4)))
-        with self.assertRaisesRegex(sph.Error, "no solid"):
+        scene.set_fluid(hyle.box((0, 0, 0), (0.4, 0.4, 0.4)))
+        with self.assertRaisesRegex(hyle.Error, "no solid"):
             scene.build()
         scene.add_solid("tank", tank((1, 1, 1)))
-        with self.assertRaisesRegex(sph.Error, "inside of the bounds"):
+        with self.assertRaisesRegex(hyle.Error, "inside of the bounds"):
             scene.build()
 
 
@@ -83,9 +83,9 @@ class Simulation(unittest.TestCase):
         self.assertLess(many.energies()[0], dambreak(1).energies()[0])
 
     def test_cup(self):
-        cup = sph.cylinder((0, 0, -WALL), (0, 0, 0.6), 0.3 + WALL) - sph.cylinder((0, 0, 0), (0, 0, 0.7), 0.3)
-        scene = sph.Scene((-0.8, -0.8, -0.8), (0.8, 0.8, 0.8), DP, 2, gravity=(0, 0, -1))
-        scene.set_fluid(sph.cylinder((0, 0, 0), (0, 0, 0.3), 0.3), density=1.0, max_speed=1.5)
+        cup = hyle.cylinder((0, 0, -WALL), (0, 0, 0.6), 0.3 + WALL) - hyle.cylinder((0, 0, 0), (0, 0, 0.7), 0.3)
+        scene = hyle.Scene((-0.8, -0.8, -0.8), (0.8, 0.8, 0.8), DP, 2, gravity=(0, 0, -1))
+        scene.set_fluid(hyle.cylinder((0, 0, 0), (0, 0, 0.3), 0.3), density=1.0, max_speed=1.5)
         scene.add_solid("cup", cup, moving=True, center=(0, 0, 0))
         simulation = scene.build()
         simulation.set_velocity("cup", angular_velocity=[[0, 0, 0], [0, 2, 0]])
@@ -109,7 +109,7 @@ class Simulation(unittest.TestCase):
         self.assertFalse(np.array_equal(original, np.sort(original)))
         for k in range(3):
             np.testing.assert_allclose(np.sort(local[env == k], axis=0), np.sort(ordered[k], axis=0), atol=1e-6)
-        with self.assertRaisesRegex(sph.Error, "no variable 'Unknown'"):
+        with self.assertRaisesRegex(hyle.Error, "no variable 'Unknown'"):
             simulation.fluid["Unknown"]
 
     def test_reset_and_states(self):
@@ -137,7 +137,7 @@ class Simulation(unittest.TestCase):
         self.assertEqual(simulation.env_times[2], 0.0)
         with self.assertRaises(IndexError):
             simulation.reset([4])
-        with self.assertRaisesRegex(sph.Error, "no state 7"):
+        with self.assertRaisesRegex(hyle.Error, "no state 7"):
             simulation.reset([0], state=7)
 
     def test_gravity(self):
@@ -184,14 +184,14 @@ class Simulation(unittest.TestCase):
         np.testing.assert_allclose(simulation.solids.ordered("Position").numpy()[1], before, atol=1e-5)
 
     def test_solids(self):
-        scene = sph.Scene(-WALL * np.ones(3), (1 + WALL,) * 3, DP, num_envs=2)
-        scene.set_fluid(sph.box((0, 0, 0), (1, 1, 0.3)))
+        scene = hyle.Scene(-WALL * np.ones(3), (1 + WALL,) * 3, DP, num_envs=2)
+        scene.set_fluid(hyle.box((0, 0, 0), (1, 1, 0.3)))
         scene.add_solid("tank", tank((1, 1, 1)))
-        scene.add_solid("block", sph.box((0.4, 0.4, 0), (0.6, 0.6, 0.6)), moving=True)
+        scene.add_solid("block", hyle.box((0.4, 0.4, 0), (0.6, 0.6, 0.6)), moving=True)
         simulation = scene.build()
         self.assertEqual(simulation.solid_names, ["tank", "block"])
         self.assertEqual(simulation.fluid.particles_per_env, (20 * 20 - 16) * 6)  # without the block
-        with self.assertRaisesRegex(sph.Error, "moving=True"):
+        with self.assertRaisesRegex(hyle.Error, "moving=True"):
             simulation.set_velocity("tank", (1, 0, 0))
         solid = simulation.solids.ordered("ComponentID").numpy()[0]
         position = simulation.solids.ordered("Position").numpy()
@@ -206,10 +206,10 @@ class Simulation(unittest.TestCase):
         self.assertLess(np.abs(moved[:, solid == 0]).max(), 1e-6)
 
     def test_forces(self):
-        scene = sph.Scene(-WALL * np.ones(3), (1 + WALL,) * 3, DP, num_envs=2, gravity=(0, 0, -1), forces=True)
-        scene.set_fluid(sph.box((0, 0, 0), (1, 1, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
+        scene = hyle.Scene(-WALL * np.ones(3), (1 + WALL,) * 3, DP, num_envs=2, gravity=(0, 0, -1), forces=True)
+        scene.set_fluid(hyle.box((0, 0, 0), (1, 1, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
         scene.add_solid("tank", tank((1, 1, 1)))
-        scene.add_solid("block", sph.box((0.3, 0.3, 0.15), (0.7, 0.7, 0.35)), moving=True)
+        scene.add_solid("block", hyle.box((0.3, 0.3, 0.15), (0.7, 0.7, 0.35)), moving=True)
         simulation = scene.build()
         gravity = np.array([[0, 0, -1], [0.3, 0, -1]])
         simulation.set_gravity(gravity)
@@ -241,14 +241,14 @@ class Simulation(unittest.TestCase):
                                    np.cross(arm, particle_force[:, solid]).sum(axis=1), atol=1e-6)
         simulation.reset([1])
         self.assertEqual(np.abs(simulation.forces.numpy()[1]).max(), 0.0)
-        with self.assertRaisesRegex(sph.Error, "forces=True"):
+        with self.assertRaisesRegex(hyle.Error, "forces=True"):
             dambreak(1).forces
 
     def test_floating_solid(self):
-        scene = sph.Scene(-WALL * np.ones(3), (1.2 + WALL, 1.2 + WALL, 1 + WALL), DP, num_envs=3, gravity=(0, 0, -1))
-        scene.set_fluid(sph.box((0, 0, 0), (1.2, 1.2, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
+        scene = hyle.Scene(-WALL * np.ones(3), (1.2 + WALL, 1.2 + WALL, 1 + WALL), DP, num_envs=3, gravity=(0, 0, -1))
+        scene.set_fluid(hyle.box((0, 0, 0), (1.2, 1.2, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
         scene.add_solid("tank", tank((1.2, 1.2, 1)))
-        scene.add_solid("raft", sph.box((0.4, 0.4, 0.4), (0.8, 0.8, 0.6)), density=0.6)
+        scene.add_solid("raft", hyle.box((0.4, 0.4, 0.4), (0.8, 0.8, 0.6)), density=0.6)
         simulation = scene.build()
         mass = 0.4 * 0.4 * 0.2 * 0.6
         np.testing.assert_allclose(simulation.masses.numpy(), [[0, mass]] * 3, rtol=1e-5)
@@ -276,18 +276,18 @@ class Simulation(unittest.TestCase):
         simulation.reset([1])
         np.testing.assert_allclose(simulation.masses.numpy()[:, 1], mass, rtol=1e-5)
         np.testing.assert_allclose(simulation.translations.numpy()[1], 0.0)
-        with self.assertRaisesRegex(sph.Error, "not free"):
+        with self.assertRaisesRegex(hyle.Error, "not free"):
             simulation.set_mass("tank", 1.0)
-        with self.assertRaisesRegex(sph.Error, "positive"):
+        with self.assertRaisesRegex(hyle.Error, "positive"):
             simulation.set_mass("raft", 0.0)
-        with self.assertRaisesRegex(sph.Error, "is free"):
-            scene.add_solid("other", sph.sphere((0, 0, 0), 1), center=(0, 0, 0), density=1.0)
+        with self.assertRaisesRegex(hyle.Error, "is free"):
+            scene.add_solid("other", hyle.sphere((0, 0, 0), 1), center=(0, 0, 0), density=1.0)
 
     def test_contact_of_solids(self):
-        scene = sph.Scene(-WALL * np.ones(3), (2.4 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=3, friction=0.3)
-        scene.set_fluid(sph.box((2.2, 0, 0), (2.4, 1, 0.1)), density=1.0, max_speed=1.5)  # away from the block
+        scene = hyle.Scene(-WALL * np.ones(3), (2.4 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=3, friction=0.3)
+        scene.set_fluid(hyle.box((2.2, 0, 0), (2.4, 1, 0.1)), density=1.0, max_speed=1.5)  # away from the block
         scene.add_solid("tank", tank((2.4, 1, 1)))
-        scene.add_solid("block", sph.box((0.3, 0.3, 0), (0.7, 0.7, 0.3)), density=2.0)
+        scene.add_solid("block", hyle.box((0.3, 0.3, 0), (0.7, 0.7, 0.3)), density=2.0)
         simulation = scene.build()
         weight = 0.4 * 0.4 * 0.3 * 2.0
         simulation.set_gravity([[0, 0, -1], [0.15, 0, -1], [0.6, 0, -1]])  # the limit of sticking is 0.3
@@ -302,11 +302,11 @@ class Simulation(unittest.TestCase):
         np.testing.assert_allclose(translation[:, 0], [0, 0, 0.5 * 0.3 * 0.8**2], atol=0.02)
 
     def test_collision_of_free_solids(self):
-        scene = sph.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=2, gravity=(0, 0, 0))
-        scene.set_fluid(sph.box((0, 0, 0), (0.2, 0.2, 0.2)), density=1.0, max_speed=1.5)
+        scene = hyle.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=2, gravity=(0, 0, 0))
+        scene.set_fluid(hyle.box((0, 0, 0), (0.2, 0.2, 0.2)), density=1.0, max_speed=1.5)
         scene.add_solid("tank", tank((2, 1, 1)))
-        scene.add_solid("first", sph.box((0.5, 0.3, 0.4), (0.8, 0.6, 0.7)), density=2.0)
-        scene.add_solid("second", sph.sphere((1.2, 0.5, 0.6), 0.2), density=0.5)
+        scene.add_solid("first", hyle.box((0.5, 0.3, 0.4), (0.8, 0.6, 0.7)), density=2.0)
+        scene.add_solid("second", hyle.sphere((1.2, 0.5, 0.6), 0.2), density=0.5)
         simulation = scene.build()
         simulation.set_velocity("first", (0.5, 0, 0), envs=[1])
         mass = simulation.masses.numpy()[0, 1:]
@@ -332,10 +332,10 @@ class Simulation(unittest.TestCase):
         np.testing.assert_array_equal(velocity[0], 0.0)
 
     def test_driven_solid_is_stopped(self):
-        scene = sph.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=3, gravity=(0, 0, -1))
-        scene.set_fluid(sph.box((0, 0, 0), (0.2, 1, 0.1)), density=1.0, max_speed=1.5)  # away from the tool
+        scene = hyle.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1 + WALL), DP, num_envs=3, gravity=(0, 0, -1))
+        scene.set_fluid(hyle.box((0, 0, 0), (0.2, 1, 0.1)), density=1.0, max_speed=1.5)  # away from the tool
         scene.add_solid("tank", tank((2, 1, 1)))
-        scene.add_solid("tool", sph.box((1.0, 0.3, 0.4), (1.4, 0.7, 0.7)), moving=True, density=2.0,
+        scene.add_solid("tool", hyle.box((1.0, 0.3, 0.4), (1.4, 0.7, 0.7)), moving=True, density=2.0,
                         max_force=0.5, max_torque=0.2, center=(1.0, 0.5, 0.55))
         simulation = scene.build()
         weight = 0.4 * 0.4 * 0.3 * 2.0
@@ -369,25 +369,25 @@ class Simulation(unittest.TestCase):
         np.testing.assert_allclose(simulation.drive_forces.numpy()[2, 1], 0.0, atol=1e-6)
         simulation.reset([2])
         self.assertAlmostEqual(simulation.max_forces.numpy()[2, 1], 0.5, places=6)
-        with self.assertRaisesRegex(sph.Error, "not driven"):
+        with self.assertRaisesRegex(hyle.Error, "not driven"):
             simulation.set_drive_limits("tank", 0.0, 0.0)
-        with self.assertRaisesRegex(sph.Error, "max_force"):
-            scene.add_solid("other", sph.sphere((0, 0, 0), 1), moving=True, density=1.0)
-        with self.assertRaisesRegex(sph.Error, "no joint"):
+        with self.assertRaisesRegex(hyle.Error, "max_force"):
+            scene.add_solid("other", hyle.sphere((0, 0, 0), 1), moving=True, density=1.0)
+        with self.assertRaisesRegex(hyle.Error, "no joint"):
             simulation.joint_forces
 
     def test_joints(self):
-        scene = sph.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1.4 + WALL), DP, num_envs=2, gravity=(0, 0, -1))
-        scene.set_fluid(sph.box((0, 0, 0), (0.2, 1, 0.1)), density=1.0, max_speed=1.5)
+        scene = hyle.Scene(-WALL * np.ones(3), (2 + WALL, 1 + WALL, 1.4 + WALL), DP, num_envs=2, gravity=(0, 0, -1))
+        scene.set_fluid(hyle.box((0, 0, 0), (0.2, 1, 0.1)), density=1.0, max_speed=1.5)
         scene.add_solid("tank", tank((2, 1, 1.4)))
-        scene.add_solid("gripper", sph.box((0.5, 0.4, 1.0), (0.7, 0.6, 1.2)), moving=True)
-        scene.add_solid("handle", sph.box((0.5, 0.4, 0.6), (0.7, 0.6, 1.0)), density=1.0)
-        scene.add_solid("blade", sph.box((0.5, 0.4, 0.4), (0.9, 0.6, 0.6)), density=1.0)
-        scene.add_solid("piston", sph.box((1.3, 0.4, 0.8), (1.5, 0.6, 1.0)), density=1.0)
+        scene.add_solid("gripper", hyle.box((0.5, 0.4, 1.0), (0.7, 0.6, 1.2)), moving=True)
+        scene.add_solid("handle", hyle.box((0.5, 0.4, 0.6), (0.7, 0.6, 1.0)), density=1.0)
+        scene.add_solid("blade", hyle.box((0.5, 0.4, 0.4), (0.9, 0.6, 0.6)), density=1.0)
+        scene.add_solid("piston", hyle.box((1.3, 0.4, 0.8), (1.5, 0.6, 1.0)), density=1.0)
         self.assertEqual(scene.add_joint("fixed", "handle", "gripper", (0.6, 0.5, 1.0)), 0)
         self.assertEqual(scene.add_joint("hinge", "blade", "handle", (0.6, 0.5, 0.6), (0, 1, 0), damping=0.02), 1)
         scene.add_joint("slider", "piston", None, (1.4, 0.5, 0.9), (0, 0, 1), damping=0.02)
-        with self.assertRaisesRegex(sph.Error, "needs a density"):
+        with self.assertRaisesRegex(hyle.Error, "needs a density"):
             scene.add_joint("ball", "tank", "blade")
         simulation = scene.build()
         masses = simulation.masses.numpy()[0]
@@ -423,10 +423,10 @@ class Simulation(unittest.TestCase):
 
     def test_divergence_with_free_solid(self):
         def create():
-            scene = sph.Scene(-WALL * np.ones(3), (0.8 + WALL,) * 3, DP, num_envs=3, gravity=(0, 0, -1))
-            scene.set_fluid(sph.box((0, 0, 0), (0.8, 0.8, 0.4)), density=1.0, max_speed=2.0)
+            scene = hyle.Scene(-WALL * np.ones(3), (0.8 + WALL,) * 3, DP, num_envs=3, gravity=(0, 0, -1))
+            scene.set_fluid(hyle.box((0, 0, 0), (0.8, 0.8, 0.4)), density=1.0, max_speed=2.0)
             scene.add_solid("tank", tank((0.8, 0.8, 0.8)))
-            scene.add_solid("ball", sph.sphere((0.4, 0.4, 0.4), 0.15), density=0.5)
+            scene.add_solid("ball", hyle.sphere((0.4, 0.4, 0.4), 0.15), density=0.5)
             return scene.build()
 
         self.check_divergence(create(), create())
@@ -437,7 +437,7 @@ class Simulation(unittest.TestCase):
             velocity = simulation.fluid["Velocity"].numpy()
             velocity[env == 1] = value
             simulation.fluid["Velocity"].assign(velocity)
-            with self.assertRaises(sph.DivergenceError) as context:
+            with self.assertRaises(hyle.DivergenceError) as context:
                 simulation.step(0.1)
             self.assertEqual(context.exception.environments, [1])
             simulation.reset([1])
@@ -452,13 +452,13 @@ class Simulation(unittest.TestCase):
     def test_invalid_duration(self):
         simulation = dambreak(1)
         for duration in (0.0, -1.0, float("nan")):
-            with self.assertRaisesRegex(sph.Error, "duration"):
+            with self.assertRaisesRegex(hyle.Error, "duration"):
                 simulation.step(duration)
 
     def test_build_many_times(self):
         """Simulations exist as long as they are used, and the files are only written on request."""
         with tempfile.TemporaryDirectory() as folder:
-            code = ("import sys; sys.path.insert(0, sys.argv[1]); import test_sphinxsys as t\n"
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); import test_hyle as t\n"
                     "for i in range(5): s = t.dambreak(2); s.step(0.05); a = s.fluid['Position']\n"
                     "del s; assert abs(a.numpy()).max() < 10\n"
                     "s = t.dambreak(1)\n")
@@ -471,13 +471,13 @@ class Simulation(unittest.TestCase):
             self.assertTrue(os.listdir(os.path.join(folder, "output")))
 
 
-@unittest.skipIf(torch is None or (sph.uses_gpu and not torch.cuda.is_available()), "requires PyTorch")
+@unittest.skipIf(torch is None or (hyle.uses_gpu and not torch.cuda.is_available()), "requires PyTorch")
 class SharedMemory(unittest.TestCase):
     def test_shared_with_torch(self):
         simulation = dambreak(3)
         velocity = torch.from_dlpack(simulation.fluid["Velocity"])
         env = torch.from_dlpack(simulation.fluid["EnvironmentID"])
-        self.assertEqual(velocity.is_cuda, sph.uses_gpu)
+        self.assertEqual(velocity.is_cuda, hyle.uses_gpu)
         self.assertEqual(tuple(velocity.shape), (3 * 512, 3))
         before = velocity.clone()
         simulation.step(0.1)
@@ -517,12 +517,12 @@ class SharedMemory(unittest.TestCase):
 def faucet(num_envs, liquid=True, volume=0.1, outlet=True):
     """A tank with an opening in the ground, above an outlet, and a nozzle above it."""
     size = np.array([0.8, 0.8, 0.8])
-    scene = sph.Scene((-WALL, -WALL, -0.5), size + (WALL, WALL, 0.4), DP, num_envs, gravity=(0, 0, -1))
-    shape = sph.box((0, 0, 0), (0.8, 0.8, 0.2)) if liquid else None
+    scene = hyle.Scene((-WALL, -WALL, -0.5), size + (WALL, WALL, 0.4), DP, num_envs, gravity=(0, 0, -1))
+    shape = hyle.box((0, 0, 0), (0.8, 0.8, 0.2)) if liquid else None
     scene.set_fluid(shape, density=1.0, max_speed=2.0)
-    walls = tank(size) - sph.box((0, 0, 0.7), (0.8, 0.8, 1.1))  # open at the top
+    walls = tank(size) - hyle.box((0, 0, 0.7), (0.8, 0.8, 1.1))  # open at the top
     if outlet:
-        walls = walls - sph.box((0.5, 0.2, -WALL - DP), (0.7, 0.6, DP))
+        walls = walls - hyle.box((0.5, 0.2, -WALL - DP), (0.7, 0.6, DP))
         scene.add_outlet((0, 0, -0.5), (0.8, 0.8, -0.3))
     scene.add_solid("tank", walls)
     scene.add_inlet("nozzle", (0.3, 0.4, 0.8), (0, 0, -1), 0.12, volume, speed=0.5)
@@ -625,9 +625,9 @@ class Flow(unittest.TestCase):
         self.assertLess(removed[:, 2].max(), -0.29)
 
     def test_everything_is_removed(self):
-        scene = sph.Scene((-0.2, -0.2, -0.2), (0.6, 0.6, 1.0), DP, 2, gravity=(0, 0, -1))
-        scene.set_fluid(sph.box((0, 0, 0.6), (0.4, 0.4, 0.8)), density=1.0, max_speed=2.0)
-        scene.add_solid("plate", sph.box((-0.2, -0.2, -0.2), (0.6, 0.6, -0.1)))
+        scene = hyle.Scene((-0.2, -0.2, -0.2), (0.6, 0.6, 1.0), DP, 2, gravity=(0, 0, -1))
+        scene.set_fluid(hyle.box((0, 0, 0.6), (0.4, 0.4, 0.8)), density=1.0, max_speed=2.0)
+        scene.add_solid("plate", hyle.box((-0.2, -0.2, -0.2), (0.6, 0.6, -0.1)))
         scene.add_outlet((-0.2, -0.2, -0.1), (0.6, 0.6, 0.1))
         simulation = scene.build()
         for _ in range(6):
@@ -639,17 +639,17 @@ class Flow(unittest.TestCase):
         np.testing.assert_array_equal(simulation.fluid.active_per_env(), [0, 256])
 
     def test_errors(self):
-        scene = sph.Scene((-WALL, -WALL, -WALL), (1, 1, 1), DP)
+        scene = hyle.Scene((-WALL, -WALL, -WALL), (1, 1, 1), DP)
         scene.add_solid("tank", tank((0.8, 0.8, 0.8)))
         scene.add_inlet("a", (0.4, 0.4, 0.9), (0, 0, -1), 0.1, 0.01)
-        with self.assertRaisesRegex(sph.Error, "nozzle of inlet 'a'"):
+        with self.assertRaisesRegex(hyle.Error, "nozzle of inlet 'a'"):
             scene.build()
-        scene = sph.Scene((-WALL, -WALL, -WALL), (1, 1, 1), DP)
+        scene = hyle.Scene((-WALL, -WALL, -WALL), (1, 1, 1), DP)
         scene.add_solid("tank", tank((0.8, 0.8, 0.8)))
         scene.add_inlet("a", (0.4, 0.4, 0.7), (0, 0, -1), 0.1, 0.001)
-        with self.assertRaisesRegex(sph.Error, "volume of an inlet"):
+        with self.assertRaisesRegex(hyle.Error, "volume of an inlet"):
             scene.build()
-        with self.assertRaisesRegex(sph.Error, "no inlet"):
+        with self.assertRaisesRegex(hyle.Error, "no inlet"):
             dambreak(1).inlet_speeds
 
 
