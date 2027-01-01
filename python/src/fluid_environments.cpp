@@ -503,6 +503,8 @@ class FluidEnvironments::Implementation
         update_relation_.exec();
         if (forces_)
             forces_->update_relation_.exec();
+        if (contact_force_)
+            contact_force_->updateConfiguration();
         is_changed_ = false;
     };
 

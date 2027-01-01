@@ -44,11 +44,14 @@ namespace SPH
  * density and sound speed, and lower for light components, so that the acoustic time step is stable.
  * The friction is that of Coulomb but viscous for small velocities, so that there is a slow creep instead of sticking.
  * The result is the variable "ContactForce" of the particles, to be added up by EnvironmentForceCK.
- * To be executed after the motion, and defined after the masses are given.
+ * To be executed after the motion, and defined after the masses are given. The lists of particles which may come into
+ * contact are updated by updateConfiguration(), together with the other relations after the cell linked list.
+ * A list is long enough for two layers of particles at the surface. Particles exceeding it are ignored.
  */
 template <class ExecutionPolicy>
 class EnvironmentContactCK : public BaseDynamics<void>
 {
+    static constexpr UnsignedInt list_size_ = 48;
     using NeighborSearch = typename CellLinkedList<SPHAdaptation>::NeighborSearch;
 
     EnvironmentMotionCK<ExecutionPolicy> &motion_;
@@ -59,7 +62,7 @@ class EnvironmentContactCK : public BaseDynamics<void>
     Real spacing_, density_, sound_speed_, friction_;
     DiscreteVariable<Real> *dv_depth_; /**< below the surface */
     DiscreteVariable<Vecd> *dv_contact_force_;
-    UniquePtr<DiscreteVariable<UnsignedInt>> dv_surface_particles_;
+    UniquePtr<DiscreteVariable<UnsignedInt>> dv_surface_particles_, dv_list_, dv_list_end_;
     DiscreteVariable<Real> dv_radius_, dv_volume_; /**< of the components */
 
   public:
@@ -105,35 +108,32 @@ class EnvironmentContactCK : public BaseDynamics<void>
         dv_surface_particles_ = makeUnique<DiscreteVariable<UnsignedInt>>(
             "SurfaceParticles", surface_particles.size(), [&](UnsignedInt n)
             { return surface_particles[n]; });
+        dv_list_ = makeUnique<DiscreteVariable<UnsignedInt>>("ContactList", surface_particles.size() * list_size_);
+        dv_list_end_ = makeUnique<DiscreteVariable<UnsignedInt>>("ContactListEnd", surface_particles.size(), [](UnsignedInt)
+                                                                 { return UnsignedInt(0); });
     };
     virtual ~EnvironmentContactCK() {};
 
-    virtual void exec(Real dt = 0.0) override
+    void updateConfiguration()
     {
         ExecutionPolicy ex_policy;
         NeighborSearch *neighbor_search = neighbor_search_.getComputingKernel();
         UnsignedInt *surface_particles = dv_surface_particles_->DelegatedData(ex_policy);
+        UnsignedInt *list = dv_list_->DelegatedData(ex_policy);
+        UnsignedInt *list_end = dv_list_end_->DelegatedData(ex_policy);
         UnsignedInt *environment_id = environments_.dvEnvironmentID(particles_)->DelegatedData(ex_policy);
         UnsignedInt *component_id = motion_.dvComponentID()->DelegatedData(ex_policy);
         Vecd *pos = particles_.template getVariableByName<Vecd>("Position")->DelegatedData(ex_policy);
-        Vecd *vel = particles_.template getVariableByName<Vecd>("Velocity")->DelegatedData(ex_policy);
-        Vecd *n = particles_.template getVariableByName<Vecd>("NormalDirection")->DelegatedData(ex_policy);
         Real *depth = dv_depth_->DelegatedData(ex_policy);
-        Vecd *contact_force = dv_contact_force_->DelegatedData(ex_policy);
         Vecd *origin = environments_.dvOrigin()->DelegatedData(ex_policy);
         Vec3d *center = motion_.dvCenter()->DelegatedData(ex_policy);
         Vec3d *translation = motion_.dvTranslation()->DelegatedData(ex_policy);
         Real *mass = motion_.dvMass()->DelegatedData(ex_policy);
         Real *radius = dv_radius_.DelegatedData(ex_policy);
-        Real *volume = dv_volume_.DelegatedData(ex_policy);
         const UnsignedInt components = motion_.NumberOfComponents();
-        const Real spacing = spacing_, density = density_, sound_speed = sound_speed_, friction = friction_;
-        const Real tangential_radius = Real(2) * spacing;
-        // the sum over a layer of particles gives the area of one of them
-        const Real area = math::pow(spacing, Dimensions - 1);
-        const Real weight = Dimensions == 3 ? area * area * Real(3) / (Real(Pi) * tangential_radius * tangential_radius)
-                                            : area * area * Real(15) / (Real(16) * tangential_radius);
-        const Vecd cut_off = Vecd::Constant(Real(2.5) * spacing);
+        const Real spacing = spacing_;
+        // the largest distance of particles in contact is 2.24 spacings, the remainder is for the motion during an advection step
+        const Real search_radius = SMIN(Real(2.6) * spacing_, cell_linked_list_.getMesh().GridSpacing());
         generic_for(
             ex_policy, IndexRange(0, dv_surface_particles_->getSize()),
             [=](size_t index)
@@ -141,7 +141,8 @@ class EnvironmentContactCK : public BaseDynamics<void>
                 const UnsignedInt i = surface_particles[index];
                 const UnsignedInt k = environment_id[i];
                 const UnsignedInt m_i = k * components + component_id[i];
-                contact_force[i] = Vecd::Zero();
+                const UnsignedInt begin = UnsignedInt(index) * list_size_;
+                UnsignedInt end = begin;
 
                 const Vec3d position = upgradeToVec3d(Vecd(pos[i] - origin[k]));
                 bool is_near = false;
@@ -150,45 +151,94 @@ class EnvironmentContactCK : public BaseDynamics<void>
                     const UnsignedInt m = k * components + c;
                     if (m == m_i || !(mass[m] > Real(0) || mass[m_i] > Real(0)))
                         continue;
-                    const Real limit = radius[c] + Real(2.5) * spacing;
+                    const Real limit = radius[c] + search_radius;
                     is_near = is_near || (position - center[c] - translation[m]).squaredNorm() < limit * limit;
                 }
-                if (!is_near)
+                if (is_near)
+                {
+                    auto &&search = localKernel(ExecutionPolicy{}, neighbor_search);
+                    search.forInnerSearch(
+                        pos[i],
+                        [&](UnsignedInt j)
+                        {
+                            if (!((pos[i] - pos[j]).squaredNorm() < search_radius * search_radius) ||
+                                !(depth[j] < spacing) || environment_id[j] != k)
+                                return;
+                            const UnsignedInt m_j = k * components + component_id[j];
+                            if (m_j != m_i && (mass[m_i] > Real(0) || mass[m_j] > Real(0)) && end != begin + list_size_)
+                                list[end++] = j;
+                        },
+                        Vecd::Constant(search_radius));
+                }
+                list_end[index] = end;
+            });
+    };
+
+    virtual void exec(Real dt = 0.0) override
+    {
+        ExecutionPolicy ex_policy;
+        UnsignedInt *surface_particles = dv_surface_particles_->DelegatedData(ex_policy);
+        UnsignedInt *list = dv_list_->DelegatedData(ex_policy);
+        UnsignedInt *list_end = dv_list_end_->DelegatedData(ex_policy);
+        UnsignedInt *environment_id = environments_.dvEnvironmentID(particles_)->DelegatedData(ex_policy);
+        UnsignedInt *component_id = motion_.dvComponentID()->DelegatedData(ex_policy);
+        Vecd *pos = particles_.template getVariableByName<Vecd>("Position")->DelegatedData(ex_policy);
+        Vecd *vel = particles_.template getVariableByName<Vecd>("Velocity")->DelegatedData(ex_policy);
+        Vecd *n = particles_.template getVariableByName<Vecd>("NormalDirection")->DelegatedData(ex_policy);
+        Real *depth = dv_depth_->DelegatedData(ex_policy);
+        Vecd *contact_force = dv_contact_force_->DelegatedData(ex_policy);
+        Real *mass = motion_.dvMass()->DelegatedData(ex_policy);
+        Real *volume = dv_volume_.DelegatedData(ex_policy);
+        const UnsignedInt components = motion_.NumberOfComponents();
+        const Real spacing = spacing_, density = density_, sound_speed = sound_speed_, friction = friction_;
+        const Real tangential_radius = Real(2) * spacing;
+        // the sum over a layer of particles gives the area of one of them
+        const Real area = math::pow(spacing, Dimensions - 1);
+        const Real weight = Dimensions == 3 ? area * area * Real(3) / (Real(Pi) * tangential_radius * tangential_radius)
+                                            : area * area * Real(15) / (Real(16) * tangential_radius);
+        generic_for(
+            ex_policy, IndexRange(0, dv_surface_particles_->getSize()),
+            [=](size_t index)
+            {
+                const UnsignedInt i = surface_particles[index];
+                const UnsignedInt k = environment_id[i];
+                const UnsignedInt m_i = k * components + component_id[i];
+                const UnsignedInt begin = UnsignedInt(index) * list_size_;
+                const UnsignedInt end = list_end[index];
+                if (begin >= end)
+                {
+                    contact_force[i] = Vecd::Zero();
                     return;
+                }
 
                 auto effective_density = [&](UnsignedInt m) -> Real
                 { return mass[m] > Real(0) ? SMIN(density, mass[m] / volume[m - k * components]) : density; };
                 const Real density_i = effective_density(m_i);
                 Vecd total_force = Vecd::Zero();
-                auto &&search = localKernel(ExecutionPolicy{}, neighbor_search);
-                search.forContactSearch(
-                    pos[i],
-                    [&](UnsignedInt j)
-                    {
-                        const UnsignedInt m_j = k * components + component_id[j];
-                        if (environment_id[j] != k || m_j == m_i || !(depth[j] < spacing) ||
-                            !(mass[m_i] > Real(0) || mass[m_j] > Real(0)) || !(n[i].dot(n[j]) < Real(-0.5)))
-                            return;
-                        const Vecd normal = (n[j] - n[i]).normalized(); // from j to i
-                        const Vecd displacement = pos[i] - pos[j];
-                        const Real distance = displacement.dot(normal);
-                        const Real overlap = depth[i] + depth[j] - distance;
-                        const Real q_square = (displacement - distance * normal).squaredNorm() /
-                                              (tangential_radius * tangential_radius);
-                        if (!(overlap > Real(0)) || overlap > Real(3) * spacing || q_square >= Real(1))
-                            return;
-                        const Real impedance = SMIN(density_i, effective_density(m_j)) * sound_speed;
-                        const Vecd velocity = vel[i] - vel[j];
-                        const Real normal_velocity = velocity.dot(normal);
-                        const Real pressure = SMAX(
-                            Real(0), impedance * (Real(0.5) * sound_speed * overlap / spacing - normal_velocity));
-                        const Vecd tangential_velocity = velocity - normal_velocity * normal;
-                        const Real speed = tangential_velocity.norm();
-                        const Real drag = speed > Real(0) ? SMIN(friction * pressure / speed, impedance) : Real(0);
-                        total_force += weight * (Real(1) - q_square) * (Real(1) - q_square) *
-                                       (pressure * normal - drag * tangential_velocity);
-                    },
-                    cut_off);
+                for (UnsignedInt l = begin; l != end; ++l)
+                {
+                    const UnsignedInt j = list[l];
+                    if (!(n[i].dot(n[j]) < Real(-0.5)))
+                        continue;
+                    const Vecd normal = (n[j] - n[i]).normalized(); // from j to i
+                    const Vecd displacement = pos[i] - pos[j];
+                    const Real distance = displacement.dot(normal);
+                    const Real overlap = depth[i] + depth[j] - distance;
+                    const Real q_square = (displacement - distance * normal).squaredNorm() /
+                                          (tangential_radius * tangential_radius);
+                    if (!(overlap > Real(0)) || overlap > Real(3) * spacing || q_square >= Real(1))
+                        continue;
+                    const Real impedance = SMIN(density_i, effective_density(k * components + component_id[j])) * sound_speed;
+                    const Vecd velocity = vel[i] - vel[j];
+                    const Real normal_velocity = velocity.dot(normal);
+                    const Real pressure = SMAX(
+                        Real(0), impedance * (Real(0.5) * sound_speed * overlap / spacing - normal_velocity));
+                    const Vecd tangential_velocity = velocity - normal_velocity * normal;
+                    const Real speed = tangential_velocity.norm();
+                    const Real drag = speed > Real(0) ? SMIN(friction * pressure / speed, impedance) : Real(0);
+                    total_force += weight * (Real(1) - q_square) * (Real(1) - q_square) *
+                                   (pressure * normal - drag * tangential_velocity);
+                }
                 contact_force[i] = total_force;
             });
     };
