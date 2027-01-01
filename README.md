@@ -94,6 +94,9 @@ Please check the source code of
 [2D Dambreak case with python interface](https://github.com/Xiangyu-Hu/SPHinXsys/blob/master/tests/test_python_interface/test_2d_dambreak_python/dambreak_python.cpp)
 for the usage.
 
+Another module, described in [python/README.md](python/README.md), computes liquids and rigid bodies in many environments
+at the same time and shares its data on the GPU with PyTorch.
+
 ## Publications
 
 Main publication on the library:
