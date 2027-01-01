@@ -1,5 +1,7 @@
 """Tests of hyle.robot with a simple robot, which is written by the test. Skipped without the package mujoco."""
+import json
 import os
+import sys
 import tempfile
 import unittest
 
@@ -11,6 +13,10 @@ try:
     from hyle import robot
 except ImportError:
     robot = None
+try:
+    from hyle.recording import Recorder
+except ImportError:
+    Recorder = None
 
 AXES = {"x": "1 0 0", "y": "0 1 0", "z": "0 0 1"}
 
@@ -80,8 +86,9 @@ class Robot(unittest.TestCase):
         np.testing.assert_allclose(position, positions[-1], atol=1e-3)
         np.testing.assert_allclose(matrix, rotations[-1], atol=2e-3)
         positions[-1, 1, 0] = 5.0
-        with self.assertRaisesRegex(hyle.Error, "environment 1, it reached 10 of 11"):
+        with self.assertRaisesRegex(robot.UnreachableError, "environment 1, it reached 10 of 11") as raised:
             simulation.inverse_kinematics_path(positions, rotations)
+        self.assertEqual(raised.exception.environments, [1])
 
     def test_lifting_water(self):
         """One robot lifts and tilts the cup, the other one does not close the gripper."""
@@ -130,6 +137,74 @@ class Robot(unittest.TestCase):
         np.testing.assert_allclose(liquid.translations.numpy()[0, 0], 0.0, atol=1e-6)
         np.testing.assert_allclose(simulation.joint_targets[0], 0.0)
         self.assertGreater(np.abs(simulation.joint_targets[1]).max(), 0.1)
+
+    @unittest.skipIf(Recorder is None, "needs the package pyarrow")
+    def test_recording(self):
+        """Two episodes with chunks of a policy, and the second one is stopped by an error. The motion is the same without the recorder."""
+        import pyarrow.parquet
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+        import ire_views
+        import validate_ire
+        cell = self.cell()
+        cell.add_camera("front", (1.5, -1.5, 1.0), (0, 0, 0.3))
+        cell.add_camera("wrist", (-0.3, 0, -0.2), (0, 0, 0), up=(-1, 0, 0), on_gripper=True)
+        simulation = cell.build()
+        rate, steps, executed, results = 20, 8, 3, []
+        for root in (None, os.path.join(self.folder.name, "data")):
+            simulation.reset()
+            recorder = None
+            if root:
+                recorder = Recorder(simulation, size=(64, 48))
+                session = recorder.begin_session(root, "test", "policy_eval", rate, "abs", "none", os.path.dirname(__file__), chunk=(4, executed))
+                for env in range(2):
+                    recorder.begin_episode(env, f"episode{env}", "policy_rollout", {"name": "test", "instruction": "move"},
+                                           {"layout_id": env, "split": "test", "params": {}}, policy={"name": "test", "checkpoint": "none"})
+            path = []
+            for k in range(steps):
+                target = np.full((2, 6), 0.01 * (k + 1)) * ((1,), (-1,))
+                for env in range(2 if recorder else 0):
+                    if k % executed == 0:
+                        recorder.log_inference(env, np.zeros((4, 7)), executed, 1.5, {"images": {"front": k}, "state_row": k})
+                    recorder.log_step(env, target[env], 0.5, np.zeros(7), "policy", {"step": k})
+                simulation.set_joint_targets(target)
+                simulation.set_gripper(0.5)
+                simulation.step(1 / rate)
+                path.append(simulation.joint_positions.copy())
+            results.append(np.array(path))
+        # the scatter is that of the forces of the liquid
+        np.testing.assert_allclose(results[0], results[1], atol=1e-4)
+        outcome = {"success": True, "failure_type": None, "milestones": {}, "metrics": {}}
+        segments = {"rules_version": "test", "rules": {}, "segments": [{"phase": "a", "start": 0, "end": 5}, {"phase": "b", "start": 5, "end": 9}]}
+        recorder.end_episode(0, "success", outcome, segments, {"step": steps})
+        segments["segments"][1]["end"] = 8
+        recorder.end_episode(1, "exception", {**outcome, "success": False, "failure_type": "simulation_failed"}, segments)
+        recorder.end_session()
+
+        _, episodes, _, errors = validate_ire.validate(session)
+        self.assertEqual(errors, [])
+        self.assertEqual([episode["n_steps"] for episode in episodes], [8, 7])
+        file = os.path.join(session, "episodes", "episode0", "steps.parquet")
+        table = pyarrow.parquet.read_table(file)
+        np.testing.assert_allclose(table["receipt.reached.arm_q"].to_pylist()[:-1], results[1][:, 0], atol=1e-6)
+        self.assertEqual(table["action.chunk_index"].to_pylist(), [0, 0, 0, 1, 1, 1, 2, 2, None])
+        # the views
+        sft, icl = (os.path.join(self.folder.name, name) for name in ("sft", "icl"))
+        self.assertEqual(ire_views.to_sft_view(session, sft), 1)
+        self.assertEqual(ire_views.to_icl_view(session, icl), 2)
+        actions = pyarrow.parquet.read_table(os.path.join(sft, "data", "chunk-000", "episode_000000.parquet"))["action"].to_pylist()
+        np.testing.assert_allclose(actions, [[0.01 * (k + 1)] * 6 + [0.5] for k in range(steps)], atol=1e-6)
+        with open(os.path.join(icl, "episode0.json")) as source:
+            text = source.read()
+        self.assertNotIn("privileged", text)
+        self.assertEqual([(part["type"], part.get("steps") or part["omitted_steps"]) for part in json.loads(text)["sequence"]],
+                         [("chunk", [0, 3]), ("gap", [3, 5]), ("chunk", [5, 8])])
+        # errors are found
+        rows = table.to_pylist()
+        rows[4]["action.cmd.hand"], rows[2]["receipt.reached.hand"] = None, [0.7]
+        pyarrow.parquet.write_table(pyarrow.Table.from_pylist(rows[:-1], schema=table.schema), file)
+        errors = "\n".join(validate_ire.validate(session)[-1])
+        for message in ("8 rows for 8 steps", "action.cmd.hand is missing", "receipt.reached.hand is not the next", "9 images of front for 8 rows"):
+            self.assertIn(message, errors)
 
     def test_errors(self):
         with self.assertRaisesRegex(hyle.Error, "liquid=True"):
