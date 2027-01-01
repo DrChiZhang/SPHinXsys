@@ -31,6 +31,7 @@
 #define ACOUSTIC_STEP_1ST_HALF_H
 
 #include "base_fluid_dynamics.h"
+#include "compact_neighbor_state.h"
 #include "interaction_ck.hpp"
 #include "kernel_correction_ck.hpp"
 #include "riemann_solver_ck.hpp"
@@ -73,6 +74,11 @@ class AcousticStep1stHalf<Inner<OneLevel, RiemannSolverType, KernelCorrectionTyp
     using CorrectionDataType = typename KernelCorrectionType::CorrectionDataType;
     using RiemannKernel = typename RiemannSolverType::ComputingKernel;
 
+    /** The correction matrix is symmetric when all particles have the same smoothing length. */
+    static constexpr bool is_neighbor_state_compact_ =
+        is_neighbor_interleaved && Inner<Parameters...>::NeighborhoodType::is_symmetric &&
+        std::is_same_v<KernelCorrectionType, LinearCorrectionCK>;
+
   public:
     template <class DynamicsIdentifier>
     explicit AcousticStep1stHalf(DynamicsIdentifier &identifier);
@@ -89,6 +95,12 @@ class AcousticStep1stHalf<Inner<OneLevel, RiemannSolverType, KernelCorrectionTyp
         EosKernel eos_;
         DataView<Real> rho_, p_, compression_, compression_rate_;
         DataView<Vecd> vel_, dpos_;
+        // for compact neighbor states
+        DataView<Vecd> pos_;
+        DataView<Real> Vol_;
+        CorrectionKernel correction_;
+        VectorAndScalar *position_and_volume_;
+        CompactSymmetricMatrix *compact_correction_;
     };
 
     class InteractKernel : public BaseInteraction::InteractKernel
@@ -103,6 +115,8 @@ class AcousticStep1stHalf<Inner<OneLevel, RiemannSolverType, KernelCorrectionTyp
         RiemannKernel riemann_;
         DataView<Real> Vol_, p_, compression_, compression_rate_;
         DataView<Vecd> force_;
+        VectorAndScalar *position_and_volume_;
+        CompactSymmetricMatrix *compact_correction_;
     };
 
     class UpdateKernel
@@ -121,6 +135,8 @@ class AcousticStep1stHalf<Inner<OneLevel, RiemannSolverType, KernelCorrectionTyp
     KernelCorrectionType kernel_correction_;
     FluidType &fluid_;
     RiemannSolverType riemann_solver_;
+    UniquePtr<DiscreteVariable<VectorAndScalar>> dv_position_and_volume_;
+    UniquePtr<DiscreteVariable<CompactSymmetricMatrix>> dv_compact_correction_;
 };
 
 template <class RiemannSolverType, class KernelCorrectionType, typename... Parameters>

@@ -41,6 +41,18 @@ class AnisotropicAdaptation;
 template <typename...>
 class Neighbor;
 
+/** Unit vector along a displacement, or zero for a zero displacement.
+ * In device computing, a single reciprocal square root is used instead of a division for each component. */
+inline Vecd unitVector(const Vecd &displacement)
+{
+#if SPHINXSYS_USE_SYCL
+    const Real squared_norm = displacement.squaredNorm();
+    return displacement * (squared_norm > Real(0) ? sycl::rsqrt(squared_norm) : Real(0));
+#else
+    return displacement.normalized();
+#endif // SPHINXSYS_USE_SYCL
+}
+
 template <>
 class Neighbor<Base>
 {
@@ -58,7 +70,7 @@ class Neighbor<Base>
         SmoothingKernel(Neighbor<Base> &encloser);
 
         inline Vecd vec_r_ij(UnsignedInt i, UnsignedInt j) const { return src_pos_[i] - tar_pos_[j]; };
-        inline Vecd e_ij(UnsignedInt i, UnsignedInt j) const { return vec_r_ij(i, j).normalized(); };
+        inline Vecd e_ij(UnsignedInt i, UnsignedInt j) const { return unitVector(vec_r_ij(i, j)); };
 
       protected:
         Vecd *src_pos_, *tar_pos_;

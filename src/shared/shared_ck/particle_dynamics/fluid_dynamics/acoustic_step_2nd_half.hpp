@@ -54,21 +54,22 @@ template <class RiemannSolverType, class KernelCorrectionType, typename... Param
 void AcousticStep2ndHalf<Inner<OneLevel, RiemannSolverType, KernelCorrectionType, Parameters...>>::
     InteractKernel::interact(size_t index_i, Real dt)
 {
-    Real divergence_sum(0);
+    CorrectedDivergenceSum<typename KernelCorrectionType::CorrectionDataType> divergence_sum;
     Vecd p_dissipation = Vecd::Zero();
-    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    const Vecd vel_i = vel_[index_i];
+    const auto last_neighbor = this->LastNeighbor(index_i);
+    for (auto n = this->FirstNeighbor(index_i); n != last_neighbor; ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
-        Real dW_ijV_j = this->dW_ij(index_i, index_j) * Vol_[index_j];
-        Vecd e_ij = this->e_ij(index_i, index_j);
+        const Real dW_ijV_j = this->dW_ij(index_i, index_j) * Vol_[index_j];
+        const Vecd e_ij = this->e_ij(index_i, index_j);
+        const Vecd nablaW_ijV_j = dW_ijV_j * e_ij;
+        const Vecd vel_diff = vel_i - vel_[index_j];
 
-        Vecd vel_ave = riemann_.AverageV(index_i, index_j, vel_[index_i], vel_[index_j]);
-        divergence_sum +=
-            2.0 * (vel_[index_i] - vel_ave).dot(correction_(index_i) * e_ij) * dW_ijV_j;
-        Real u_jump = (vel_[index_i] - vel_[index_j]).dot(e_ij);
-        p_dissipation += riemann_.DissipativePJump(index_i, index_j, u_jump) * dW_ijV_j * e_ij;
+        divergence_sum.add(riemann_.WeightP_i(index_i, index_j) * vel_diff, nablaW_ijV_j);
+        p_dissipation += riemann_.DissipativePJump(index_i, index_j, vel_diff.dot(e_ij)) * nablaW_ijV_j;
     }
-    compression_rate_[index_i] += divergence_sum * compression_[index_i];
+    compression_rate_[index_i] += Real(2) * divergence_sum.getCorrected(correction_(index_i)) * compression_[index_i];
     force_[index_i] = p_dissipation * Vol_[index_i];
 }
 //=================================================================================================//
@@ -117,21 +118,23 @@ template <class RiemannSolverType, class KernelCorrectionType, typename... Param
 void AcousticStep2ndHalf<Contact<Wall, RiemannSolverType, KernelCorrectionType, Parameters...>>::
     InteractKernel::interact(size_t index_i, Real dt)
 {
-    Real divergence_sum(0);
+    CorrectedDivergenceSum<typename KernelCorrectionType::CorrectionDataType> divergence_sum;
     Vecd p_dissipation = Vecd::Zero();
-    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    const Vecd vel_i = vel_[index_i];
+    const auto last_neighbor = this->LastNeighbor(index_i);
+    for (auto n = this->FirstNeighbor(index_i); n != last_neighbor; ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
-        Real dW_ijV_j = this->dW_ij(index_i, index_j) * contact_Vol_[index_j];
-        Vecd e_ij = this->e_ij(index_i, index_j);
+        const Real dW_ijV_j = this->dW_ij(index_i, index_j) * contact_Vol_[index_j];
+        const Vecd e_ij = this->e_ij(index_i, index_j);
 
-        Vecd vel_diff = 2.0 * (vel_[index_i] - wall_vel_ave_[index_j]);
-        divergence_sum += vel_diff.dot(correction_(index_i) * e_ij) * dW_ijV_j;
+        const Vecd vel_diff = Real(2) * (vel_i - wall_vel_ave_[index_j]);
+        divergence_sum.add(vel_diff, dW_ijV_j * e_ij);
         Vecd face_to_fluid_n = SGN(e_ij.dot(wall_n_[index_j])) * wall_n_[index_j];
         Real u_jump = vel_diff.dot(face_to_fluid_n);
         p_dissipation += riemann_.DissipativePJump(index_i, index_j, u_jump) * dW_ijV_j * face_to_fluid_n;
     }
-    compression_rate_[index_i] += divergence_sum * compression_[index_i];
+    compression_rate_[index_i] += divergence_sum.getCorrected(correction_(index_i)) * compression_[index_i];
     force_[index_i] += p_dissipation * Vol_[index_i];
 }
 //=================================================================================================//

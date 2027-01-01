@@ -90,7 +90,7 @@ inline Vecd Neighbor<SPHAdaptation, SPHAdaptation>::SmoothingKernel::
     nablaW_ij(UnsignedInt i, UnsignedInt j) const
 {
     Vecd disp = vec_r_ij(i, j);
-    return dW(disp) * disp.normalized();
+    return dW(disp) * unitVector(disp);
 }
 //=================================================================================================//
 inline Real Neighbor<SPHAdaptation, SPHAdaptation>::SmoothingKernel::
@@ -193,7 +193,7 @@ inline Vecd Neighbor<SourceAdaptationType, TargetAdaptationType>::
     if constexpr (!std::is_base_of_v<AnisotropicAdaptation, SourceAdaptationType> &&
                   !std::is_base_of_v<AnisotropicAdaptation, TargetAdaptationType>)
     {
-        return dW(disp, invSmoothingLength(i, j)) * disp.normalized();
+        return dW(disp, invSmoothingLength(i, j)) * unitVector(disp);
     }
     else
     {
@@ -201,10 +201,10 @@ inline Vecd Neighbor<SourceAdaptationType, TargetAdaptationType>::
             i, j, disp, src_h_ratio_, tar_h_ratio_,
             [&](const Vecd &disp_transform, Real inv_h, auto &src_h_ratio)->Vecd
             { return src_h_ratio.KernelTransform(i) * dW(disp_transform, inv_h) *
-                     src_h_ratio_.GradientTransform(i) * disp_transform.normalized(); },
+                     src_h_ratio_.GradientTransform(i) * unitVector(disp_transform); },
             [&](const Vecd &disp_transform, Real inv_h, auto &tar_h_ratio)->Vecd
             { return tar_h_ratio.KernelTransform(j) * dW(disp_transform, inv_h) *
-                     tar_h_ratio_.GradientTransform(j) * disp_transform.normalized(); });
+                     tar_h_ratio_.GradientTransform(j) * unitVector(disp_transform); });
     }
 }
 //=================================================================================================//
