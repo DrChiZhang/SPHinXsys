@@ -96,6 +96,13 @@ class TargetParticleMask<TargetCriterion, BodyPartByParticle>
 template <typename... T>
 class UpdateRelation;
 
+/** Build the interleaved neighbor lists with the given particle loop,
+ * and repeat with larger capacity if it is found too small. */
+template <class ExecutionPolicy, class RelationType, class BuildFunction>
+UnsignedInt buildWithEnoughCapacity(
+    const ExecutionPolicy &ex_policy, RelationType &relation, UnsignedInt total_real_particles,
+    SingleVariable<UnsignedInt> &sv_is_capacity_exceeded, const BuildFunction &build_function);
+
 template <class ExecutionPolicy, typename... Parameters>
 class UpdateRelation<ExecutionPolicy, Inner<Parameters...>>
     : public BaseLocalDynamics<typename Inner<Parameters...>::SourceType>, public BaseDynamics<void>
@@ -143,8 +150,13 @@ class UpdateRelation<ExecutionPolicy, Inner<Parameters...>>
         void incrementNeighborSize(UnsignedInt source_index);
         void updateNeighborList(UnsignedInt source_index);
         void sortNeighborList(UnsignedInt source_index);
+        // for interleaved neighbor lists
+        void buildSymmetricNeighborList(UnsignedInt source_index);
+        void buildOneSidedNeighborList(UnsignedInt source_index);
 
       protected:
+        UnsignedInt *is_capacity_exceeded_;
+        void addNeighborAtomic(UnsignedInt index_i, UnsignedInt index_j);
         Vecd *src_pos_;
         UnsignedInt *neighbor_size_;
         MaskedSource masked_src_;
@@ -160,7 +172,11 @@ class UpdateRelation<ExecutionPolicy, Inner<Parameters...>>
     InnerRelationType &inner_relation_;
     TargetParticleMaskMethod target_particle_mask_method_;
     CellLinkedList<CellLinkedListIdentifier> &cell_linked_list_;
+    SingleVariable<UnsignedInt> sv_is_capacity_exceeded_{"IsCapacityExceeded", 0};
+    UnsignedInt built_capacity_ = 0; // the one used by the present computing kernel
     Implementation<ExecutionPolicy, LocalDynamicsType, InteractKernel> kernel_implementation_;
+
+    void buildInterleavedNeighborLists();
 };
 
 template <class ExecutionPolicy, typename... Parameters>
@@ -196,8 +212,10 @@ class UpdateRelation<ExecutionPolicy, Contact<Parameters...>>
         InteractKernel(const ExecutionPolicy &ex_policy, EncloserType &encloser);
         void incrementNeighborSize(UnsignedInt source_index);
         void updateNeighborList(UnsignedInt source_index);
+        void buildNeighborList(UnsignedInt source_index); // for interleaved neighbor lists
 
       protected:
+        UnsignedInt *is_capacity_exceeded_;
         Vecd *src_pos_;
         MaskedSource masked_src_;
         MaskedCriterion masked_criterion_;
@@ -212,7 +230,11 @@ class UpdateRelation<ExecutionPolicy, Contact<Parameters...>>
     ContactRelationType &contact_relation_;
     TargetParticleMaskMethod contact_target_particle_mask_method_;
     CellLinkedList<CellLinkedListIdentifier> *contact_cell_linked_list_;
+    SingleVariable<UnsignedInt> sv_is_capacity_exceeded_{"IsCapacityExceeded", 0};
+    UnsignedInt built_capacity_ = 0; // the one used by the present computing kernel
     KernelImplementation *contact_kernel_implementation_;
+
+    void buildInterleavedNeighborLists();
 };
 
 template <class ExecutionPolicy>

@@ -80,7 +80,7 @@ void ClassicWallContactForceCK<Contact<WithUpdate, Parameters...>>::InteractKern
         return;
     }
     Real sigma = 0;
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         const UnsignedInt index_j = this->neighbor_index_[n];
         const Real distance = this->vec_r_ij(index_i, index_j).norm();
@@ -96,7 +96,7 @@ void ClassicWallContactForceCK<Contact<WithUpdate, Parameters...>>::InteractKern
     contact_factor_[index_i] = sigma;
     const Real pressure = sigma * stiffness_;
     Vecd force = Vecd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         const UnsignedInt index_j = this->neighbor_index_[n];
         const Vecd displacement = this->vec_r_ij(index_i, index_j);

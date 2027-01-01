@@ -39,13 +39,14 @@ template <typename... Parameters>
 void LinearCorrectionMatrix<Inner<WithUpdate, Parameters...>>::
     InteractKernel::interact(size_t index_i, Real dt)
 {
-    B_[index_i] = Matd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    Matd B = Matd::Zero();
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd nablaW_ijV_j = this->nablaW_ij(index_i, index_j) * Vol_[index_j];
-        B_[index_i] -= this->vec_r_ij(index_i, index_j) * nablaW_ijV_j.transpose();
+        B -= this->vec_r_ij(index_i, index_j) * nablaW_ijV_j.transpose();
     }
+    B_[index_i] = B;
 }
 //=================================================================================================//
 template <typename... Parameters>
@@ -82,12 +83,14 @@ template <typename... Parameters>
 void LinearCorrectionMatrix<Contact<Parameters...>>::
     InteractKernel::interact(size_t index_i, Real dt)
 {
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    Matd B = Matd::Zero();
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd nablaW_ijV_j = this->nablaW_ij(index_i, index_j) * contact_Vol_k_[index_j];
-        B_[index_i] -= this->vec_r_ij(index_i, index_j) * nablaW_ijV_j.transpose();
+        B -= this->vec_r_ij(index_i, index_j) * nablaW_ijV_j.transpose();
     }
+    B_[index_i] += B;
 }
 //=================================================================================================//
 template <class DynamicsIdentifier, class ParticleScope>

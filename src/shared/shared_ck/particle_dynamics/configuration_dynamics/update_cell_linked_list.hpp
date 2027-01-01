@@ -88,12 +88,18 @@ void UpdateCellLinkedList<ExecutionPolicy, DynamicsIdentifier>::exec(Real dt)
     particle_for(ExecutionPolicy{},
                  IndexRange(0, number_of_cells_),
                  [=](size_t i)
-                 { computing_kernel->clearAllLists(i); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, computing_kernel);
+                     kernel.clearAllLists(i);
+                 });
 
     particle_for(ExecutionPolicy{},
                  IndexRange(0, total_real_particles),
                  [=](size_t i)
-                 { computing_kernel->incrementCellSize(i); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, computing_kernel);
+                     kernel.incrementCellSize(i);
+                 });
 
     this->logger_->debug("UpdateCellLinkedList: incrementCellSize done at {}.",
                          this->sph_body_->Name());
@@ -107,14 +113,20 @@ void UpdateCellLinkedList<ExecutionPolicy, DynamicsIdentifier>::exec(Real dt)
     particle_for(ExecutionPolicy{},
                  IndexRange(0, total_real_particles),
                  [=](size_t i)
-                 { computing_kernel->updateCellList(i); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, computing_kernel);
+                     kernel.updateCellList(i);
+                 });
 
     if constexpr (is_deterministic)
     {
         particle_for(ExecutionPolicy{},
                      IndexRange(0, number_of_cells_),
                      [=](size_t i)
-                     { computing_kernel->sortCellList(i); });
+                     {
+                         auto &&kernel = localKernel(ExecutionPolicy{}, computing_kernel);
+                         kernel.sortCellList(i);
+                     });
     }
     this->logger_->debug("UpdateCellLinkedList: updateCellList done at {}.",
                          this->sph_body_->Name());

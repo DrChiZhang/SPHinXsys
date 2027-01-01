@@ -42,6 +42,48 @@ enum class ConfigType
     Lagrangian,
 };
 
+/**
+ * @brief The storage of the neighbor lists.
+ * On the host, the lists of the particles are stored one after another.
+ * For device computing, the lists of each 32 successive particles are interleaved, i.e. their
+ * first neighbors are stored together, then their second neighbors, and so on.
+ * Particles processed at the same time hence access successive memory.
+ * In this case, each list has the same capacity and is built without counting the neighbors first.
+ */
+#if SPHINXSYS_USE_SYCL
+constexpr UnsignedInt interleaved_neighbor_lists = 32;
+#else
+constexpr UnsignedInt interleaved_neighbor_lists = 1;
+#endif // SPHINXSYS_USE_SYCL
+constexpr bool is_neighbor_interleaved = interleaved_neighbor_lists != 1;
+
+/** Location of a neighbor in the storage. Use ++ to obtain the next neighbor of the same particle. */
+class NeighborLocation
+{
+    UnsignedInt location_;
+
+  public:
+    explicit NeighborLocation(UnsignedInt location) : location_(location) {};
+    inline NeighborLocation &operator++()
+    {
+        location_ += interleaved_neighbor_lists;
+        return *this;
+    };
+    inline bool operator!=(const NeighborLocation &other) const { return location_ != other.location_; };
+    inline bool operator==(const NeighborLocation &other) const { return location_ == other.location_; };
+    inline UnsignedInt operator*() const { return location_; };
+};
+
+class NeighborIndexView
+{
+    UnsignedInt *data_;
+
+  public:
+    explicit NeighborIndexView(UnsignedInt *data) : data_(data) {};
+    inline UnsignedInt &operator[](const NeighborLocation &location) const { return data_[*location]; };
+    inline UnsignedInt *Data() const { return data_; };
+};
+
 template <typename...>
 class Relation;
 
@@ -87,6 +129,10 @@ class Relation<SourceIdentifier, TargetIdentifier> : public RelationBase
     DiscreteVariable<UnsignedInt> *dvNeighborIndex() { return dv_target_neighbor_index_; };
     DiscreteVariable<UnsignedInt> *dvParticleOffset() { return dv_target_particle_offset_; };
     NeighborhoodType &getNeighborhood() { return *neighborhood_; }
+    UnsignedInt NeighborCapacity() const { return neighbor_capacity_; };
+    /** Only for interleaved lists. The existing lists become invalid. */
+    template <class ExecutionPolicy>
+    void increaseNeighborCapacity(const ExecutionPolicy &ex_policy, UnsignedInt required_capacity);
     void registerComputingKernel(execution::Implementation<Base> *implementation);
     void resetComputingKernelUpdated();
 
@@ -97,11 +143,29 @@ class Relation<SourceIdentifier, TargetIdentifier> : public RelationBase
         NeighborList(const ExecutionPolicy &ex_policy, EncloserType &encloser);
 
       protected:
-        UnsignedInt *neighbor_index_;
+        NeighborIndexView neighbor_index_;
+        /** The start of each list, or the number of neighbors when the lists are interleaved. */
         UnsignedInt *particle_offset_;
-        inline UnsignedInt FirstNeighbor(UnsignedInt i) { return particle_offset_[i]; };
-        inline UnsignedInt LastNeighbor(UnsignedInt i) { return particle_offset_[i + 1]; };
-        inline bool hasNeighbor(UnsignedInt i) { return particle_offset_[i] != particle_offset_[i + 1]; };
+        UnsignedInt neighbor_capacity_; // for each particle, only used for interleaved lists
+
+        inline NeighborLocation NeighborAt(UnsignedInt i, UnsignedInt k) const
+        {
+            constexpr UnsignedInt lists = interleaved_neighbor_lists;
+            if constexpr (is_neighbor_interleaved)
+                return NeighborLocation(i / lists * lists * neighbor_capacity_ + i % lists + k * lists);
+            else
+                return NeighborLocation(particle_offset_[i] + k);
+        };
+        inline NeighborLocation FirstNeighbor(UnsignedInt i) const { return NeighborAt(i, 0); };
+        inline NeighborLocation LastNeighbor(UnsignedInt i) const { return NeighborAt(i, NumberOfNeighbors(i)); };
+        inline UnsignedInt NumberOfNeighbors(UnsignedInt i) const
+        {
+            if constexpr (is_neighbor_interleaved)
+                return particle_offset_[i];
+            else
+                return particle_offset_[i + 1] - particle_offset_[i];
+        };
+        inline bool hasNeighbor(UnsignedInt i) const { return NumberOfNeighbors(i) != 0; };
     };
 
   protected:
@@ -111,6 +175,7 @@ class Relation<SourceIdentifier, TargetIdentifier> : public RelationBase
     DiscreteVariable<UnsignedInt> *dv_neighbor_size_;
     DiscreteVariable<Vecd> *dv_target_pos_;
     UnsignedInt offset_list_size_;
+    UnsignedInt neighbor_capacity_ = 0;
     DiscreteVariable<UnsignedInt> *dv_target_neighbor_index_;
     DiscreteVariable<UnsignedInt> *dv_target_particle_offset_;
     NeighborhoodType *neighborhood_;

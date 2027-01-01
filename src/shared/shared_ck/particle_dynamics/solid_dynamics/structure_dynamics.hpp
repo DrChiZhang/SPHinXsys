@@ -105,7 +105,7 @@ void StructureIntegration1stHalf<Inner<OneLevel, MaterialType, KernelCorrectionT
     InteractKernel::interact(size_t index_i, Real dt)
 {
     Vecd sum = Vecd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd nablaW_ijV_j = this->nablaW_ij(index_i, index_j) * Vol0_[index_j];
@@ -174,7 +174,7 @@ void StructureIntegration1stHalfPK2<Inner<OneLevel, MaterialType, Parameters...>
     interact(size_t index_i, Real dt)
 {
     Vecd sum = Vecd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd nablaW_ijV_j = this->nablaW_ij(index_i, index_j) * Vol0_[index_j];
@@ -218,7 +218,7 @@ void StructureIntegration2ndHalf<Inner<OneLevel, Parameters...>>::InteractKernel
     interact(size_t index_i, Real dt)
 {
     Matd sum = Matd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd nablaW_ijV_j = this->nablaW_ij(index_i, index_j) * Vol0_[index_j];
@@ -274,7 +274,7 @@ void StructureNumericalDamping<Inner<WithUpdate, MaterialType, Parameters...>>::
     Vecd sum = Vecd::Zero();
     Real inv_W0 = 1.0 / this->W0(index_i, zero_);
     Real smoothing_length = h_ref_ / h_ratio_(index_i);
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Vecd nablaW_ijV_j = this->dW_ij(index_i, index_j) * Vol0_[index_j] * this->e_ij(index_i, index_j);

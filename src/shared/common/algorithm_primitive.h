@@ -204,18 +204,19 @@ inline constexpr bool is_deterministic = true;
 inline constexpr bool is_deterministic = false;
 #endif
 
-/** Sort a short index list in place. Also used within device kernels. */
-inline void sortShortIndexList(UnsignedInt *first, UnsignedInt size)
+/** Sort a short index list in place. Also used within device kernels.
+ * The distance between two successive elements is given by stride. */
+inline void sortShortIndexList(UnsignedInt *first, UnsignedInt size, UnsignedInt stride = 1)
 {
     for (UnsignedInt i = 1; i < size; ++i)
     {
-        const UnsignedInt index = first[i];
+        const UnsignedInt index = first[i * stride];
         UnsignedInt j = i;
-        for (; j != 0 && first[j - 1] > index; --j)
+        for (; j != 0 && first[(j - 1) * stride] > index; --j)
         {
-            first[j] = first[j - 1];
+            first[j * stride] = first[(j - 1) * stride];
         }
-        first[j] = index;
+        first[j * stride] = index;
     }
 }
 

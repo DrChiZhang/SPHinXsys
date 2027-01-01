@@ -38,7 +38,7 @@ void RepulsionFactor<Contact<Parameters...>>::InteractKernel::
     InteractKernel::interact(size_t index_i, Real dt)
 {
     Real sigma(0);
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         sigma += this->W_ij(index_i, index_j) * contact_Vol_ref_[index_j];

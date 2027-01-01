@@ -64,7 +64,7 @@ void HJCIntegration1stHalfCK<Inner<OneLevel, Parameters...>>::InteractKernel::in
     Vecd sum = Vecd::Zero();
     const Vecd zero = Vecd::Zero();
     Real inv_W0 = Real(1) / this->W0(i, zero);
-    for (UnsignedInt n = this->FirstNeighbor(i); n != this->LastNeighbor(i); ++n)
+    for (auto n = this->FirstNeighbor(i); n != this->LastNeighbor(i); ++n)
     {
         UnsignedInt j = this->neighbor_index_[n];
         Real r = this->vec_r_ij(i, j).norm();

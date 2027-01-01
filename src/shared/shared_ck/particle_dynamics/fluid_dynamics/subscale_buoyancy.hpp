@@ -36,7 +36,7 @@ template <typename... Parameters>
 void SubscaleBuoyancy<Contact<WithUpdate, Parameters...>>::InteractKernel::interact(size_t index_i, Real dt)
 {
     Vecd buoyancy_i = Vecd::Zero();
-    for (UnsignedInt n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
+    for (auto n = this->FirstNeighbor(index_i); n != this->LastNeighbor(index_i); ++n)
     {
         UnsignedInt index_j = this->neighbor_index_[n];
         Real W_ij_Vi = this->W_ij(index_i, index_j) * Vol_[index_i];

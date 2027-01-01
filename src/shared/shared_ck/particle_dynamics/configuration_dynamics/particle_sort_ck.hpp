@@ -43,7 +43,10 @@ void ParticleSortCK<ExecutionPolicy>::exec(Real dt)
 
     particle_for(ex_policy_, IndexRange(0, total_real_particles),
                  [=](size_t i)
-                 { computing_kernel->prepareSequence(i); });
+                 {
+                     auto &&kernel = localKernel(ExecutionPolicy{}, computing_kernel);
+                     kernel.prepareSequence(i);
+                 });
 
     sort_method_.sort(ex_policy_, total_real_particles);
     update_variables_to_sort_(particles_->EvolvingVariables(), ex_policy_,
