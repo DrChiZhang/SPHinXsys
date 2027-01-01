@@ -1,6 +1,6 @@
 """Robots handling the solids of a scene, computed by MuJoCo, one robot in each environment.
 
-MuJoCo computes the robot, the objects and the contact between them, and :mod:`hyle` the liquid. The objects are in both:
+MuJoCo computes the robot, the objects and the contact between them, and :mod:`hyle` the liquid or the granular material, both called liquid here. The objects are in both:
 in the liquid they follow the motion computed by MuJoCo, where the forces of the liquid act on them.
 Arms and grippers are exchanged by their names, see ``ARMS`` and ``GRIPPERS``, or by giving an :class:`Arm` or a :class:`Gripper`.
 
@@ -221,8 +221,11 @@ class Cell:
         body.add_camera(name=name, pos=position, quat=quaternion, fovy=fovy)
         self._cameras.append(name)
 
-    def build(self, interval=0.01):
-        """``interval`` is the time after which the motion and the forces are exchanged."""
+    def build(self, interval=None):
+        """``interval`` is the time after which the motion and the forces are exchanged, by default 10 ms for a liquid and 4 ms
+        for a granular material. With a longer one, a light tool which is pushed into sand begins to oscillate."""
+        if interval is None:
+            interval = 0.004 if self.scene._description.is_granular else 0.01
         return RobotSimulation(self, interval)
 
 
@@ -243,6 +246,7 @@ class RobotSimulation:
         self.liquid = cell.scene.build()
         self.num_envs = self.liquid.num_envs
         self.data = [mujoco.MjData(self.model) for _ in range(self.num_envs)]
+        self.particle_color = drawing.SAND if self.liquid.is_granular else drawing.WATER
         self._renderer = None
         self._pool = ThreadPoolExecutor(min(self.num_envs, os.cpu_count() or 1, 32))
 
@@ -461,9 +465,9 @@ class RobotSimulation:
 
     def snapshot(self, env=0):
         """What is needed to draw the environment later, see :func:`hyle.drawing.draw`: the positions of the joints and of the liquid"""
-        positions = self.liquid.fluid.ordered("Position").numpy()[env]
-        if "Active" in self.liquid.fluid.names:
-            positions = positions[self.liquid.fluid.ordered("Active").numpy()[env] > 0]
+        positions = self.liquid.medium.ordered("Position").numpy()[env]
+        if "Active" in self.liquid.medium.names:
+            positions = positions[self.liquid.medium.ordered("Active").numpy()[env] > 0]
         return self.data[env].qpos.copy(), positions.astype(np.float32)
 
     def render(self, env=0, camera=None, width=640, height=480):
@@ -474,5 +478,5 @@ class RobotSimulation:
         if self._renderer is None or (self._renderer.width, self._renderer.height) != (width, height):
             if self._renderer is not None:
                 self._renderer.close()
-            self._renderer = drawing.create_renderer(self.model, self.liquid.fluid.particles_per_env, width, height)
-        return drawing.draw(self._renderer, self.model, self.data[env], self.snapshot(env)[1], self.liquid.spacing, camera)
+            self._renderer = drawing.create_renderer(self.model, self.liquid.medium.particles_per_env, width, height)
+        return drawing.draw(self._renderer, self.model, self.data[env], self.snapshot(env)[1], self.liquid.spacing, camera, self.particle_color)

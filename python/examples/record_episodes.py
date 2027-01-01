@@ -1,7 +1,8 @@
-"""Record episodes of a robot pouring water, successful and failed ones, in the format IRE-v1.
+"""Record episodes of a robot pouring water or scooping sand, successful and failed ones, in the format IRE-v1.
 
 usage: PYTHONPATH=<build folder>/python HYLE_ROBOT_MODELS=<folder of mujoco_menagerie> MUJOCO_GL=egl \\
-       python record_pouring.py <folder for the data> <session id> [number of episodes] [first seed] [arm] [gripper] [environments]
+       python record_episodes.py <pouring or scooping> <folder for the data> <session id> [number of episodes] [first seed] \\
+       [arm] [gripper] [environments]
 
 The motion is a script with random parameters, which depend only on the seed of the episode. Each seed is one layout.
 Seeds whose motion is not possible for the robot are skipped. They are listed in session.json.
@@ -17,16 +18,17 @@ import numpy as np
 import hyle
 from hyle import robot
 from hyle.recording import Recorder, pose
-from pouring_task import FAILURE_RULES, SUCCESS_CRITERIA, Parameters, PouringTask, evaluate, phases
+import pouring_task
+import scooping_task
 
 RATE = 25  # 1/s
-DURATION = 8.4  # s
+TASKS = {"pouring": (pouring_task, pouring_task.PouringTask), "scooping": (scooping_task, scooping_task.ScoopingTask)}
 
 
 def plan(task, seeds):
     """Targets of the gripper and of the joints at all steps"""
-    parameters = Parameters.sample(seeds)
-    targets = [task.target(t, parameters) for t in np.arange(1, round(DURATION * RATE) + 1) / RATE]
+    parameters = task.module.Parameters.sample(seeds)
+    targets = [task.target(t, parameters) for t in np.arange(1, round(task.duration * RATE) + 1) / RATE]
     return targets, task.simulation.inverse_kinematics_path([target[0] for target in targets], [target[1] for target in targets])
 
 
@@ -46,18 +48,18 @@ def choose(task, candidates, skipped):
 
 def run(task, seeds, recorder=None, motion=None):
     """Runs one episode in each environment and returns the actions, the outcomes and the time for the steps."""
-    simulation, parameters, num_envs = task.simulation, Parameters.sample(seeds), task.num_envs
+    simulation, parameters, num_envs = task.simulation, task.module.Parameters.sample(seeds), task.num_envs
     targets, path = motion or plan(task, seeds)
     simulation.reset()
     simulation.set_joint_positions(path[0])
     if recorder:
         for env, seed in enumerate(seeds):
-            values = {name: float(getattr(parameters, name)[env]) for name in ("speed", "shift", "depth")}
+            values = {name: float(value[env]) for name, value in vars(parameters).items()}
             recorder.begin_episode(
-                env, f"pouring_seed{seed:06d}", "scripted", {"name": "pour_cup_into_bowl", "instruction": task.instruction},
+                env, f"{task.name}_seed{seed:06d}", "scripted", {"name": task.name, "instruction": task.instruction},
                 {"layout_id": int(seed), "split": "train", "params": {"script": values, "objects": "always at the same places"}},
                 seed=int(seed), group_id="initial_state_0",
-                missing_fields={"outcome.milestones.released": "the cup is not released in this task"})
+                missing_fields={"outcome.milestones.released": "nothing is released in this task"})
     clock, states, failed = time.time(), [task.state()], []
     for k in range(len(targets)):
         position, matrix, closing = targets[k]
@@ -76,28 +78,29 @@ def run(task, seeds, recorder=None, motion=None):
     wall, outcomes = time.time() - clock, []
     for env in range(num_envs):
         history = [state[env] for state in states]
-        outcome = evaluate(history)
+        outcome = task.module.evaluate(history)
         if failed:  # the other environments are stopped, too
             outcome.update(success=False, failure_type="simulation_failed" if env in failed else "stopped_with_another_environment")
         outcomes.append(outcome)
         if recorder:
             termination = "exception" if failed else "success" if outcome["success"] else "max_steps"
-            recorder.end_episode(env, termination, outcome, phases(history), None if failed else history[-1])
+            recorder.end_episode(env, termination, outcome, task.module.phases(history), None if failed else history[-1])
     return path, outcomes, wall
 
 
 if __name__ == "__main__":
-    root, session_id = sys.argv[1:3]
-    episodes = int(sys.argv[3]) if len(sys.argv) > 3 else 8
-    first = int(sys.argv[4]) if len(sys.argv) > 4 else 0
-    arm = sys.argv[5] if len(sys.argv) > 5 else "panda"
-    gripper = sys.argv[6] if len(sys.argv) > 6 else "panda_hand"
-    num_envs = int(sys.argv[7]) if len(sys.argv) > 7 else min(episodes, 8)
-    task = PouringTask(arm, gripper, num_envs)
+    name, root, session_id = sys.argv[1:4]
+    episodes = int(sys.argv[4]) if len(sys.argv) > 4 else 8
+    first = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+    arm = sys.argv[6] if len(sys.argv) > 6 else "panda"
+    gripper = sys.argv[7] if len(sys.argv) > 7 else "panda_hand"
+    num_envs = int(sys.argv[8]) if len(sys.argv) > 8 else min(episodes, 8)
+    module, Task = TASKS[name]
+    task = Task(arm, gripper, num_envs)
     recorder = Recorder(task.simulation)
     folder = recorder.begin_session(
-        root, session_id, "scripted", RATE, "abs_arm_joint+abs_hand_closing", SUCCESS_CRITERIA, os.path.dirname(os.path.abspath(__file__)),
-        max_steps=round(DURATION * RATE), scene="pouring_task.py", failure_rules=FAILURE_RULES,
+        root, session_id, "scripted", RATE, "abs_arm_joint+abs_hand_closing", module.SUCCESS_CRITERIA, os.path.dirname(os.path.abspath(__file__)),
+        max_steps=round(task.duration * RATE), scene=module.__name__ + ".py", failure_rules=module.FAILURE_RULES,
         raw_action_space="script: pose of the grasp frame (position, quaternion) and closing of the gripper, converted by inverse kinematics")
     candidates, skipped = itertools.count(first), []
     for _ in range(0, episodes, num_envs):  # complete batches
@@ -105,7 +108,7 @@ if __name__ == "__main__":
         _, outcomes, wall = run(task, seeds, recorder, motion)
         for seed, outcome in zip(seeds, outcomes):
             print(f"seed {seed}: {'success' if outcome['success'] else outcome['failure_type']}, "
-                  f"{100 * outcome['metrics']['water_in_bowl']:.0f} % in the bowl", flush=True)
+                  f"{', '.join(f'{key} {value:.3g}' for key, value in outcome['metrics'].items())}", flush=True)
         print(f"{num_envs} episodes in {wall:.0f} s", flush=True)
     clock = time.time()
     recorder.end_session(skipped_seeds=skipped)

@@ -1,4 +1,4 @@
-"""Liquids with a free surface and moving containers, simulated in many environments at the same time.
+"""Liquids or granular materials and moving solids, simulated in many environments at the same time.
 
 All data stay in the memory of the GPU (or of the host, if SPHinXsys is built without SYCL)
 and can be used by PyTorch and other libraries without copying them.
@@ -59,6 +59,20 @@ class Scene:
         self._description.density = density
         self._description.max_speed = max_speed
         self._description.viscosity = viscosity
+        self._description.is_granular = False
+
+    def set_granular(self, shape, density=1600.0, friction_angle=30.0, cohesion=0.0, max_speed=1.0, poisson_ratio=0.3):
+        """A dry granular material such as sand, instead of a liquid. It is computed as a continuum, without single grains.
+
+        ``density`` is that of the bulk including the pores, ``friction_angle`` is in degrees and ``cohesion`` in Pa.
+        The stiffness is reduced, so that the speed of sound is 10 times of ``max_speed``, the expected one.
+        The material sticks to solids, i.e. the friction at their surface is that in the material.
+        It is at rest at the beginning, if the shape is supported by solids."""
+        self.set_fluid(shape, density, max_speed)
+        self._description.is_granular = True
+        self._description.friction_angle = np.radians(friction_angle)
+        self._description.cohesion = cohesion
+        self._description.poisson_ratio = poisson_ratio
 
     def add_solid(self, name, shape, moving=False, center=None, density=None,
                   max_force=None, max_torque=None):
@@ -179,8 +193,24 @@ class Simulation:
         self._has_free_solids = scene._has_free_solids
         self._inlet_index = {name: index for index, name in enumerate(scene._inlets)}
         self._simulation = _hyle.Simulation(scene._description)
-        self.fluid = _Body(self._simulation, "fluid")
+        self.is_granular = scene._description.is_granular
+        #: The particles of the liquid or of the granular material
+        self.medium = _Body(self._simulation, "fluid")
         self.solids = _Body(self._simulation, "solids")
+
+    @property
+    def fluid(self):
+        """The particles of the liquid"""
+        if self.is_granular:
+            raise Error("there is no liquid, but a granular material")
+        return self.medium
+
+    @property
+    def granular(self):
+        """The particles of the granular material"""
+        if not self.is_granular:
+            raise Error("there is no granular material, but a liquid")
+        return self.medium
 
     num_envs = property(lambda self: self._simulation.num_envs)
     spacing = property(lambda self: self._simulation.spacing)

@@ -1,5 +1,6 @@
 #include "fluid_environments.h"
 
+#include "all_continuum_dynamics_ck.h"
 #include "sphinxsys.h"
 
 #include <cstring>
@@ -135,6 +136,13 @@ const SceneDescription &checkScene(const SceneDescription &scene)
     require(scene.density > 0.0 && scene.max_speed > 0.0, "the density and the maximum speed have to be positive");
     require(scene.viscosity >= 0.0, "the viscosity must not be negative");
     require(scene.friction >= 0.0, "the friction must not be negative");
+    if (scene.is_granular)
+    {
+        require(scene.friction_angle > 0.0 && scene.friction_angle < 0.5 * Pi, "the friction angle has to be between 0 and 90 degrees");
+        require(scene.cohesion >= 0.0, "the cohesion must not be negative");
+        require(scene.poisson_ratio >= 0.0 && scene.poisson_ratio < 0.5, "the Poisson ratio has to be between 0 and 0.5");
+        require(scene.inlets.empty(), "inlets are only possible for liquids");
+    }
     std::set<std::string> names;
     for (const SolidDescription &solid : scene.solids)
     {
@@ -331,12 +339,98 @@ void copyFromHost(const DataDescription &view, const void *host_data)
 }
 //=================================================================================================//
 DivergenceError::DivergenceError(const StdVec<UnsignedInt> &environments)
-    : message_("the simulation diverged or the liquid is faster than the speed of sound in the environments"),
+    : message_("the simulation diverged or the material is faster than the speed of sound in the environments"),
       environments_(environments)
 {
     for (UnsignedInt environment : environments)
         message_ += " " + std::to_string(environment);
 }
+//=================================================================================================//
+namespace
+{
+/** The part of the time integration which depends on the material. */
+class MaterialDynamics
+{
+  public:
+    virtual ~MaterialDynamics() {};
+    virtual void beforeAcousticSteps() {}; /**< once for each advection step */
+    virtual void firstHalf(Real dt) = 0;
+    virtual void secondHalf(Real dt) = 0;
+    /** Of the material on the solids, changing with the acoustic steps and only with the advection steps. */
+    virtual StdVec<std::string> defineForces(Contact<> &solids_contact) = 0;
+    virtual void acousticForces(Real dt) = 0;
+    virtual void advectionForces() {};
+};
+//=================================================================================================//
+class LiquidDynamics : public MaterialDynamics
+{
+    bool is_viscous_;
+    InteractionDynamicsCK<Policy, fluid_dynamics::AcousticStep1stHalfWithWallRiemannCK> first_half_;
+    InteractionDynamicsCK<Policy, fluid_dynamics::AcousticStep2ndHalfWithWallRiemannCK> second_half_;
+    InteractionDynamicsCK<Policy, fluid_dynamics::FreeSurfaceIndicationComplexSpatialTemporalCK> indicator_;
+    UniquePtr<InteractionDynamicsCK<Policy, fluid_dynamics::ViscousForceWithWallCK>> viscous_force_;
+    UniquePtr<InteractionDynamicsCK<Policy, FSI::PressureForceOnStructure<fluid_dynamics::AcousticStep2ndHalf<
+                                                Contact<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>>>>>
+        pressure_force_on_solids_;
+    UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
+        viscous_force_on_solids_;
+
+  public:
+    LiquidDynamics(Inner<> &inner, Contact<> &contact, bool is_viscous)
+        : is_viscous_(is_viscous), first_half_(inner, contact), second_half_(inner, contact), indicator_(inner, contact)
+    {
+        if (is_viscous)
+            viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(inner, contact);
+    };
+    virtual void beforeAcousticSteps() override
+    {
+        indicator_.exec();
+        if (viscous_force_)
+            viscous_force_->exec();
+    };
+    virtual void firstHalf(Real dt) override { first_half_.exec(dt); };
+    virtual void secondHalf(Real dt) override { second_half_.exec(dt); };
+    virtual StdVec<std::string> defineForces(Contact<> &solids_contact) override
+    {
+        pressure_force_on_solids_ = makeUnique<typename decltype(pressure_force_on_solids_)::element_type>(solids_contact);
+        if (!is_viscous_)
+            return {"PressureForceFromFluid"};
+        viscous_force_on_solids_ = makeUnique<typename decltype(viscous_force_on_solids_)::element_type>(solids_contact);
+        return {"PressureForceFromFluid", "ViscousForceFromFluid"};
+    };
+    virtual void acousticForces(Real dt) override { pressure_force_on_solids_->exec(dt); };
+    virtual void advectionForces() override
+    {
+        if (viscous_force_on_solids_)
+            viscous_force_on_solids_->exec();
+    };
+};
+//=================================================================================================//
+class GranularDynamics : public MaterialDynamics
+{
+    using Riemann = RiemannSolver<PlasticContinuum, PlasticContinuum, TruncatedLinear>;
+    InteractionDynamicsCK<Policy, continuum_dynamics::PlasticAcousticStep1stHalfWithWallRiemannCK> first_half_;
+    InteractionDynamicsCK<Policy, continuum_dynamics::PlasticAcousticStep2ndHalfWithWallRiemannCK> second_half_;
+    InteractionDynamicsCK<Policy, continuum_dynamics::StressDiffusionInnerCK> stress_diffusion_;
+    UniquePtr<InteractionDynamicsCK<Policy, continuum_dynamics::ForceFromGranularCK<Contact<WithUpdate, Riemann>>>> force_on_solids_;
+
+  public:
+    GranularDynamics(Inner<> &inner, Contact<> &contact)
+        : first_half_(inner, contact), second_half_(inner, contact), stress_diffusion_(inner) {};
+    virtual void firstHalf(Real dt) override
+    {
+        stress_diffusion_.exec();
+        first_half_.exec(dt);
+    };
+    virtual void secondHalf(Real dt) override { second_half_.exec(dt); };
+    virtual StdVec<std::string> defineForces(Contact<> &solids_contact) override
+    {
+        force_on_solids_ = makeUnique<typename decltype(force_on_solids_)::element_type>(solids_contact);
+        return {"ForceFromGranular"};
+    };
+    virtual void acousticForces(Real dt) override { force_on_solids_->exec(dt); };
+};
+} // namespace
 //=================================================================================================//
 class FluidEnvironments::Implementation
 {
@@ -359,41 +453,24 @@ class FluidEnvironments::Implementation
     StateDynamics<Policy, EnvironmentGravityForceCK> gravity_;
     StateDynamics<Policy, fluid_dynamics::AdvectionStepSetup> setup_;
     StateDynamics<Policy, fluid_dynamics::UpdateParticlePosition> update_position_;
-    InteractionDynamicsCK<Policy, fluid_dynamics::AcousticStep1stHalfWithWallRiemannCK> first_half_;
-    InteractionDynamicsCK<Policy, fluid_dynamics::AcousticStep2ndHalfWithWallRiemannCK> second_half_;
+    UniquePtr<MaterialDynamics> dynamics_;
     InteractionDynamicsCK<Policy, fluid_dynamics::CompressionSummation<Inner<>, Contact<>>> summation_;
     StateDynamics<Policy, fluid_dynamics::DensityRegularization<SPHBody, WeaklyCompressibleFluid, FreeSurface>> regularization_;
-    InteractionDynamicsCK<Policy, fluid_dynamics::FreeSurfaceIndicationComplexSpatialTemporalCK> indicator_;
-    UniquePtr<InteractionDynamicsCK<Policy, fluid_dynamics::ViscousForceWithWallCK>> viscous_force_;
     ReduceDynamicsCK<Policy, fluid_dynamics::AdvectionTimeStepCK> advection_dt_;
     ReduceDynamicsCK<Policy, fluid_dynamics::AcousticTimeStepCK<WeaklyCompressibleFluid>> acoustic_dt_;
     EnvironmentReduceCK<Policy, EnvironmentMechanicalEnergyCK> energies_;
     EnvironmentReduceCK<Policy, MaximumNorm<Vecd>> maximum_speeds_;
     EnvironmentReduceCK<Policy, QuantityAverage<Vecd>> average_positions_;
     EnvironmentMotionCK<Policy> motion_;
-    struct Forces /**< of the liquid on the solids */
+    struct Forces /**< of the material on the solids */
     {
         Contact<> contact_;
         UpdateRelation<Policy, Contact<>> update_relation_;
-        InteractionDynamicsCK<Policy, FSI::PressureForceOnStructure<fluid_dynamics::AcousticStep2ndHalf<
-                                          Contact<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>>>>
-            pressure_force_;
-        UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<
-                                                    Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
-            viscous_force_;
         UniquePtr<EnvironmentForceCK<Policy>> total_;
 
-        Forces(SolidBody &solids, FluidBody &fluid, EnvironmentMotionCK<Policy> &motion, bool is_viscous)
-            : contact_(solids, fluid), update_relation_(contact_), pressure_force_(contact_)
-        {
-            StdVec<std::string> names{"PressureForceFromFluid"};
-            if (is_viscous)
-            {
-                viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(contact_);
-                names.push_back("ViscousForceFromFluid");
-            }
-            total_ = makeUnique<EnvironmentForceCK<Policy>>(motion, names);
-        };
+        Forces(SolidBody &solids, FluidBody &fluid, EnvironmentMotionCK<Policy> &motion, MaterialDynamics &dynamics)
+            : contact_(solids, fluid), update_relation_(contact_),
+              total_(makeUnique<EnvironmentForceCK<Policy>>(motion, dynamics.defineForces(contact_))) {};
     };
     UniquePtr<Forces> forces_;
     UniquePtr<EnvironmentContactCK<Policy>> contact_force_; /**< with free solids */
@@ -451,6 +528,47 @@ class FluidEnvironments::Implementation
         return centers;
     };
 
+    FluidBody &withMaterial(FluidBody &body)
+    {
+        if (!scene_.is_granular)
+            return withParticles<WeaklyCompressibleFluid>(body, scene_.density, sound_speed_);
+        Real bulk_modulus = scene_.density * sound_speed_ * sound_speed_;
+        return withParticles<PlasticContinuum>(
+            body, scene_.density, sound_speed_, Real(3) * bulk_modulus * (Real(1) - Real(2) * scene_.poisson_ratio),
+            scene_.poisson_ratio, scene_.friction_angle, scene_.cohesion);
+    };
+
+    UniquePtr<MaterialDynamics> createDynamics()
+    {
+        if (scene_.is_granular)
+            return makeUnique<GranularDynamics>(inner_, contact_);
+        return makeUnique<LiquidDynamics>(inner_, contact_, scene_.viscosity > 0.0);
+    };
+
+    /** That of a granular material at rest, which increases with the depth below the surface of the initial shape. */
+    void setInitialStress()
+    {
+        BaseParticles &particles = fluid_.getBaseParticles();
+        Vecd *pos = particles.getVariableByName<Vecd>("Position")->Data();
+        Mat3d *stress = particles.getVariableByName<Mat3d>("StressTensor3D")->Data();
+        UnsignedInt *environment_id = environments_.dvEnvironmentID(particles)->Data();
+        const Real gravity = scene_.gravity.norm();
+        if (gravity == Real(0))
+            return;
+        const Vecd direction = scene_.gravity / gravity;
+        const Real lateral_ratio = Real(1) - math::sin(scene_.friction_angle);
+        const Mat3d ratio = lateral_ratio * Mat3d::Identity() + (Real(1) - lateral_ratio) * direction * direction.transpose();
+        const Real interval = Real(0.5) * scene_.spacing;
+        for (UnsignedInt i = 0; i != particles.TotalRealParticles(); ++i)
+        {
+            const Vecd position = pos[i] - tiling_.Offset(environment_id[i]);
+            Real depth = interval;
+            while (liquid_shape_.checkContain(position - depth * direction))
+                depth += interval;
+            stress[i] = -scene_.density * gravity * (depth - Real(0.5) * interval) * ratio;
+        }
+    };
+
     explicit Implementation(const SceneDescription &scene)
         : scene_(checkScene(scene)), sound_speed_(Real(10) * scene.max_speed),
           tiling_(scene.bounds, scene.environments, scene.spacing, scene.gap),
@@ -460,22 +578,20 @@ class FluidEnvironments::Implementation
           fluid_(system_, makeShared<EnvironmentShape>(tiling_, liquid_shape_)),
           solids_(system_, makeShared<EnvironmentShape>(tiling_, solids_shape_)),
           environments_(system_, tiling_),
-          inner_(withParticles<WeaklyCompressibleFluid>(fluid_, scene.density, sound_speed_)),
+          inner_(withMaterial(fluid_)),
           contact_(fluid_, withNormal(solids_)),
           fluid_cells_(fluid_), solid_cells_(solids_), update_relation_(inner_, contact_), sort_(fluid_),
           gravity_(fluid_, environments_, scene.gravity), setup_(fluid_), update_position_(fluid_),
-          first_half_(inner_, contact_), second_half_(inner_, contact_), summation_(inner_, contact_),
-          regularization_(fluid_), indicator_(inner_, contact_),
-          advection_dt_(fluid_, ReferenceSpeed()), acoustic_dt_(fluid_),
+          dynamics_(createDynamics()), summation_(inner_, contact_),
+          regularization_(fluid_),
+          advection_dt_(fluid_, ReferenceSpeed()), acoustic_dt_(fluid_, AcousticCFL()),
           energies_(environments_, fluid_, environments_), maximum_speeds_(environments_, fluid_, "Velocity"),
           average_positions_(environments_, fluid_, "Position"),
           motion_(environments_, solids_, Centers(), [&](const Vecd &position)
                   { return solids_shape_.findSolid(position); })
     {
-        if (scene_.viscosity > 0.0)
-        {
-            viscous_force_ = makeUnique<InteractionDynamicsCK<Policy, fluid_dynamics::ViscousForceWithWallCK>>(inner_, contact_);
-        }
+        if (scene_.is_granular)
+            setInitialStress();
         bool is_any_free = false;
         for (size_t n = 0; n != scene_.solids.size(); ++n)
         {
@@ -489,7 +605,7 @@ class FluidEnvironments::Implementation
         }
         setupJoints();
         if (scene_.has_forces)
-            forces_ = makeUnique<Forces>(solids_, fluid_, motion_, scene_.viscosity > 0.0);
+            forces_ = makeUnique<Forces>(solids_, fluid_, motion_, *dynamics_);
         if (is_any_free)
         {
             contact_force_ = makeUnique<EnvironmentContactCK<Policy>>(motion_, scene_.density, sound_speed_, scene_.friction);
@@ -507,12 +623,15 @@ class FluidEnvironments::Implementation
             flow_->partition();
             flow_->guideVelocity();
         }
-        reference_acoustic_dt_ = Real(0.6) * fluid_.getSPHAdaptation().MinimumSmoothingLength() / sound_speed_;
+        reference_acoustic_dt_ = AcousticCFL() * fluid_.getSPHAdaptation().MinimumSmoothingLength() / sound_speed_;
         gravity_.exec();
         solid_cells_.exec();
         update();
         saveState();
     };
+
+    /** Smaller for a granular material, in which waves are faster because of the shear stiffness. */
+    Real AcousticCFL() const { return scene_.is_granular ? Real(0.4) : Real(0.6); };
 
     Real ReferenceSpeed()
     {
@@ -642,11 +761,9 @@ class FluidEnvironments::Implementation
             setup_.exec();
             double advection_dt = divide(remaining, isEmpty() ? reference_acoustic_dt_ : advection_dt_.exec(), is_last);
             remaining -= advection_dt;
-            indicator_.exec();
-            if (viscous_force_)
-                viscous_force_->exec();
-            if (forces_ && forces_->viscous_force_)
-                forces_->viscous_force_->exec();
+            dynamics_->beforeAcousticSteps();
+            if (forces_)
+                dynamics_->advectionForces();
 
             bool is_last_acoustic = false;
             for (double relaxation = advection_dt; !is_last_acoustic;)
@@ -660,15 +777,15 @@ class FluidEnvironments::Implementation
                 }
                 double dt = divide(relaxation, limit, is_last_acoustic);
                 relaxation -= dt;
-                first_half_.exec(Real(dt));
+                dynamics_->firstHalf(Real(dt));
                 if (flow_)
                     flow_->guideVelocity();
                 if (is_any_moving_)
                     motion_.exec(Real(dt));
-                second_half_.exec(Real(dt));
+                dynamics_->secondHalf(Real(dt));
                 if (forces_)
                 {
-                    forces_->pressure_force_.exec(Real(dt));
+                    dynamics_->acousticForces(Real(dt));
                     forces_->total_->exec(Real(dt));
                 }
                 if (contact_force_)

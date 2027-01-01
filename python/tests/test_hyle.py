@@ -654,5 +654,72 @@ class Flow(unittest.TestCase):
             dambreak(1).inlet_speeds
 
 
+def sand(size, height, gravity=(0, 0, -9.81), num_envs=1, **options):
+    """A box filled with sand, whose walls are not in contact with the floor"""
+    dp, wall = 0.01, 0.04
+    half = size / 2
+    scene = hyle.Scene((-half - wall, -half - wall, -wall), (half + wall, half + wall, height + wall), dp, num_envs, gravity, forces=True)
+    scene.set_granular(hyle.box((-half, -half, 0), (half, half, height)), max_speed=np.sqrt(2 * 9.81 * height), **options)
+    scene.add_solid("floor", hyle.box((-half, -half, -wall), (half, half, 0)))
+    scene.add_solid("walls", hyle.box((-half - wall, -half - wall, -wall), (half + wall, half + wall, height))
+                    - hyle.box((-half, -half, -1), (half, half, 1)))
+    return scene.build()
+
+
+class Granular(unittest.TestCase):
+    def test_at_rest(self):
+        height, density = 0.1, 1600.0
+        simulation = sand(0.1, height, num_envs=2, density=density)
+        before = simulation.granular.ordered("Position").numpy()
+        stress = simulation.granular.ordered("StressTensor3D").numpy()[0]
+        np.testing.assert_allclose(stress[:, 2, 2], -density * 9.81 * (height - before[0, :, 2]), atol=0.06 * density * 9.81 * height)
+        np.testing.assert_allclose(stress[:, 0, 0], 0.5 * stress[:, 2, 2], rtol=1e-3)  # 1 - sin(30 degrees)
+        simulation.step(0.4)
+        simulation.step(0.1)
+        weight = density * 9.81 * 0.1 * 0.1 * height
+        forces = simulation.forces.numpy()
+        np.testing.assert_allclose(forces.sum(axis=1)[:, 2], -weight, rtol=0.01)
+        np.testing.assert_allclose(forces.sum(axis=1)[:, :2], 0.0, atol=0.01 * weight)
+        self.assertLess(np.abs(simulation.granular.ordered("Position").numpy() - before).max(), 0.01)
+        stress = simulation.granular.ordered("StressTensor3D").numpy()[0]
+        # the particles next to the walls have a larger stress, which decreases with the spacing
+        center = (np.abs(before[0, :, :2]) < 0.021).all(axis=1)
+        slope = np.polyfit(before[0, center, 2], stress[center, 2, 2], 1)[0]
+        self.assertAlmostEqual(slope / (density * 9.81), 1.0, delta=0.1)
+
+    def test_collapse(self):
+        """The spreading of a column, and that it does not depend on the direction of the axes. The experiments of Lube et al.,
+        J. Fluid Mech. 508 (2004), give 1.24 for the increase of the radius, which is smaller for this coarse resolution."""
+        radius, dp, increases = 0.1, 0.0125, []
+        for axis, angle in ((2, 30.0), (1, 30.0), (2, 40.0)):
+            def turned(*vector):  # so that the last axis becomes the given one
+                return np.roll(np.array(vector, float), axis - 2)
+
+            scene = hyle.Scene(turned(-0.3, -0.3, -0.05), turned(0.3, 0.3, 0.15), dp, gravity=turned(0, 0, -9.81))
+            scene.set_granular(hyle.cylinder((0, 0, 0), turned(0, 0, radius), radius), friction_angle=angle, max_speed=1.4)
+            scene.add_solid("floor", hyle.box(turned(-0.3, -0.3, -0.05), turned(0.3, 0.3, 0)))
+            simulation = scene.build()
+            simulation.step(0.5)
+            position = np.delete(simulation.granular.ordered("Position").numpy()[0], axis, axis=1)
+            increases.append(np.percentile(np.linalg.norm(position, axis=1), 99) / radius - 1)
+        self.assertAlmostEqual(increases[0], 1.24, delta=0.4)
+        self.assertAlmostEqual(increases[1], increases[0], delta=0.05)
+        self.assertLess(increases[2], increases[0] - 0.1)
+
+    def test_errors(self):
+        for options, message in (({"friction_angle": 0.0}, "friction angle"), ({"cohesion": -1.0}, "cohesion"),
+                                 ({"poisson_ratio": 0.5}, "Poisson ratio")):
+            with self.assertRaisesRegex(hyle.Error, message):
+                sand(0.1, 0.1, **options)
+        scene = hyle.Scene((-WALL, -WALL, -WALL), (1, 1, 1), DP)
+        scene.set_granular(hyle.box((0, 0, 0), (0.8, 0.8, 0.2)))
+        scene.add_solid("tank", tank((0.8, 0.8, 0.8)))
+        scene.add_inlet("a", (0.4, 0.4, 0.7), (0, 0, -1), 0.1, 0.01)
+        with self.assertRaisesRegex(hyle.Error, "only possible for liquids"):
+            scene.build()
+        with self.assertRaisesRegex(hyle.Error, "but a granular material"):
+            sand(0.1, 0.1).fluid
+
+
 if __name__ == "__main__":
     unittest.main()

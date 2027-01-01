@@ -42,6 +42,7 @@ namespace continuum_dynamics
 template <typename...>
 class StressDiffusionCK;
 
+/** Applied to the difference from the stress of a material at rest, which increases with the depth in the direction of the gravity. */
 template <typename... Parameters>
 class StressDiffusionCK<Inner<Parameters...>> : public PlasticAcousticStep<Interaction<Inner<Parameters...>>>
 {
@@ -65,14 +66,13 @@ class StressDiffusionCK<Inner<Parameters...>> : public PlasticAcousticStep<Inter
         Real zeta_, phi_;
         Real smoothing_length_, sound_speed_;
         Real *mass_, *Vol_;
-        Vecd *pos_, *force_prior_;
+        Vecd *force_prior_;
         Mat3d *stress_tensor_3D_, *stress_rate_3D_;
     };
 
   protected:
     Real dv_zeta_ = 0.1, dv_phi_; /*diffusion coefficient*/
     Real dv_smoothing_length_, dv_sound_speed_;
-    DiscreteVariable<Vecd> *dv_pos_;
 };
 
 using StressDiffusionInnerCK = StressDiffusionCK<Inner<>>;

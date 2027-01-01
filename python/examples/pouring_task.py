@@ -1,4 +1,5 @@
-"""The task of robot_pouring.py and record_pouring.py: a robot grasps a cup of water and pours it into a bowl."""
+"""The task of robot_pouring.py and record_episodes.py: a robot grasps a cup of water and pours it into a bowl."""
+import sys
 from dataclasses import dataclass
 
 import numpy as np
@@ -60,7 +61,10 @@ def smooth(value):
 
 
 class PouringTask:
+    name = "pouring"
     instruction = "pick up the orange cup and pour the water into the blue bowl"
+    duration = 8.4  # s
+    module = sys.modules[__name__]  # with the parameters and the evaluation
 
     def __init__(self, arm="panda", gripper="panda_hand", num_envs=4):
         self.num_envs = num_envs
@@ -154,10 +158,9 @@ def evaluate(states):
                         "max_tilt_deg": float(np.degrees(max(state["tilt_rad"] for state in states)))}}
 
 
-def phases(states):
-    """The segments of an episode by ``PHASE_RULES``. The phases which were not reached are missing."""
-    conditions = {"grasp": lambda state: state["fingers_in_contact"] == 2, "lift": lambda state: state["lift_height_m"] >= LIFTED,
-                  "transport": lambda state: state["horizontal_distance_m"] >= TRANSPORTED, "pour": lambda state: state["tilt_rad"] > POURING}
+def find_phases(states, conditions, version, rules):
+    """The segments of an episode. Each phase begins when its condition is fulfilled for the first time after the one before.
+    The phases which were not reached are missing."""
     starts, step, reason = [("approach", 0)], 0, None
     for name, condition in conditions.items():
         step = next((k for k in range(step, len(states)) if condition(states[k])), None)
@@ -167,4 +170,11 @@ def phases(states):
         starts.append((name, step))
     ends = [start for _, start in starts[1:]] + [len(states)]
     segments = [{"phase": name, "start": start, "end": end} for (name, start), end in zip(starts, ends) if end > start]
-    return {"rules_version": "pouring_rules_v1", "rules": PHASE_RULES, "segments": segments, "unlabeled_reason": reason}
+    return {"rules_version": version, "rules": rules, "segments": segments, "unlabeled_reason": reason}
+
+
+def phases(states):
+    """The segments of an episode by ``PHASE_RULES``"""
+    conditions = {"grasp": lambda state: state["fingers_in_contact"] == 2, "lift": lambda state: state["lift_height_m"] >= LIFTED,
+                  "transport": lambda state: state["horizontal_distance_m"] >= TRANSPORTED, "pour": lambda state: state["tilt_rad"] > POURING}
+    return find_phases(states, conditions, "pouring_rules_v1", PHASE_RULES)

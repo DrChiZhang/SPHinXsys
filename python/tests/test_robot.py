@@ -62,9 +62,13 @@ class Robot(unittest.TestCase):
         cls.folder.cleanup()
 
     @classmethod
-    def cell(cls, num_envs=2, **options):
+    def cell(cls, num_envs=2, is_granular=False, **options):
         scene = hyle.Scene(lower=(-0.3, -0.3, -0.1), upper=(0.3, 0.3, 0.9), spacing=DP, num_envs=num_envs)
-        scene.set_fluid(hyle.box((-CUP / 2, -CUP / 2, WALL), (CUP / 2, CUP / 2, WALL + 0.2)), max_speed=1.0)
+        content = hyle.box((-CUP / 2, -CUP / 2, WALL), (CUP / 2, CUP / 2, WALL + 0.2))
+        if is_granular:
+            scene.set_granular(content, density=800.0, max_speed=2.0)  # as plastic pellets
+        else:
+            scene.set_fluid(content, max_speed=1.0)
         cell = robot.Cell(scene, cls.arm, cls.gripper, base=(0, 0, 0.6), models=cls.folder.name, **options)
         cell.add_object("table", [robot.Box((-0.3, -0.3, -0.1), (0.3, 0.3, 0.0))], liquid=False)
         cell.add_object("cup", robot.open_box((-CUP / 2, -CUP / 2, WALL), (CUP / 2, CUP / 2, WALL + 0.28), WALL), mass=2.0)
@@ -137,6 +141,26 @@ class Robot(unittest.TestCase):
         np.testing.assert_allclose(liquid.translations.numpy()[0, 0], 0.0, atol=1e-6)
         np.testing.assert_allclose(simulation.joint_targets[0], 0.0)
         self.assertGreater(np.abs(simulation.joint_targets[1]).max(), 0.1)
+
+    def test_lifting_sand(self):
+        simulation = self.cell(1, is_granular=True).build()
+        self.assertAlmostEqual(simulation.interval, 0.004)
+        weight = 9.81 * 800 * DP ** 3 * simulation.liquid.granular.particles_per_env
+        down = np.diag([1.0, -1.0, -1.0])
+        simulation.set_joint_positions(simulation.inverse_kinematics((0, 0, 0.24), down)[0])
+        simulation.step(0.3)
+        empty = simulation.joint_torques[0, 2]
+        simulation.set_gripper(1.0)
+        simulation.step(0.4)
+        for lifted in np.linspace(0.0, 0.1, 11)[1:]:
+            simulation.set_joint_targets(simulation.inverse_kinematics((0, 0, 0.24 + lifted), down)[0])
+            simulation.step(0.04)
+        simulation.step(0.4)
+        loads = []
+        for _ in range(20):
+            simulation.step(0.02)
+            loads.append(simulation.joint_torques[0, 2])
+        self.assertAlmostEqual(np.mean(loads) - empty, 2.0 * 9.81 + weight, delta=0.05 * weight)
 
     @unittest.skipIf(Recorder is None, "needs the package pyarrow")
     def test_recording(self):
