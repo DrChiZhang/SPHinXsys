@@ -40,17 +40,27 @@ The project is under development. The Python interface covers liquids and rigid 
 | Elastic and plastic solids | – | yes |
 | Granular materials | – | yes |
 | Shells, muscles, heat and mass transfer | – | yes, partly on the CPU only |
-| Robot models (URDF, MJCF), cameras, rendering | – | – |
+| Robot arms and grippers, simple images, computed by MuJoCo | yes | – |
 
 What this means for the tasks we aim at:
 
 | Task | State |
 |---|---|
-| Pouring and filling | examples in Python |
+| Pouring and filling | examples in Python, also with a robot |
 | Stirring | example in Python, forces not compared with experiments |
 | Underwater and floating objects | possible in Python, but floating objects are damped too much |
 | Scooping granular materials | C++ only, no robot tool yet |
 | Handling soft tissue | C++ only, no robot tool yet |
+
+## Robots
+
+![Three robots pour water into a bowl](assets/robot_pouring.png)
+
+*Franka Panda, Franka FR3 and UR5e with the Franka hand or the Robotiq 2F-85. The cup is held by friction, and the arm feels the
+weight of the water. From [python/examples/robot_pouring.py](python/examples/robot_pouring.py).*
+
+`hyle.robot` connects the liquid with [MuJoCo](https://github.com/google-deepmind/mujoco), which computes the robot and the
+contact with the objects. Arms and grippers are chosen by name, and other ones are added with a few lines. MuJoCo is optional.
 
 ## Quick start
 
@@ -129,7 +139,7 @@ The scripts are in [python/validation](python/validation). All open problems are
 1. Correct the damping of floating objects and the motion of water at rest.
 2. Compare forces on tools with experiments.
 3. Bring granular and soft materials to the batched Python interface.
-4. Connect robot models and the recording of data.
+4. Record the data of robots: states, actions, images and results.
 
 ## Differences from SPHinXsys
 
