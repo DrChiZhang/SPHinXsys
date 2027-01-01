@@ -17,6 +17,7 @@ option(SPHINXSYS_USE_SYCL "Build using SYCL acceleration or not" OFF)
 option(SPHINXSYS_USE_ONEDPL "Build with One DPL for exclusive scan and particle sorting" ON)
 
 option(SPHINXSYS_USE_SIMBODY "Build with Simbody. Only necessary for chains of rigid bodies and the CPU-only cases coupled with Simbody" OFF)
+option(SPHINXSYS_BUILD_PYTHON_MODULE "Build the Python module, which requires pybind11" OFF)
 option(SPHINXSYS_DETERMINISTIC "Make CK results independent of thread scheduling and thread number" OFF)
 
 # ------ Global properties (Some cannot be set on INTERFACE targets)
@@ -156,6 +157,11 @@ add_subdirectory(src)
 if(SPHINXSYS_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+# ------ Python module
+if(SPHINXSYS_BUILD_PYTHON_MODULE)
+    add_subdirectory(python)
 endif()
 
 # ------ Extra scripts to install

@@ -1,0 +1,138 @@
+/* ------------------------------------------------------------------------- *
+ *                                SPHinXsys                                  *
+ * ------------------------------------------------------------------------- *
+ * SPHinXsys (pronunciation: s'finksis) is an acronym from Smoothed Particle *
+ * Hydrodynamics for industrial compleX systems. It provides C++ APIs for    *
+ * physical accurate simulation and aims to model coupled industrial dynamic *
+ * systems including fluid, solid, multi-body dynamics and beyond with SPH   *
+ * (smoothed particle hydrodynamics), a meshless computational method using  *
+ * particle discretization.                                                  *
+ *                                                                           *
+ * SPHinXsys is partially funded by German Research Foundation               *
+ * (Deutsche Forschungsgemeinschaft) DFG HU1527/6-1, HU1527/10-1,            *
+ *  HU1527/12-1 and HU1527/12-4.                                             *
+ *                                                                           *
+ * Portions copyright (c) 2017-2025 Technical University of Munich and       *
+ * the authors' affiliations.                                                *
+ *                                                                           *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may   *
+ * not use this file except in compliance with the License. You may obtain a *
+ * copy of the License at http://www.apache.org/licenses/LICENSE-2.0.        *
+ *                                                                           *
+ * ------------------------------------------------------------------------- */
+/**
+ * @file 	fluid_environments.h
+ * @brief 	A liquid with a free surface and moving containers in many environments, for the Python interface.
+ * @details The numerical methods are fixed here, so that only this class is compiled for the device.
+ * @author	Chi Zhang and Xiangyu Hu
+ */
+
+#ifndef FLUID_ENVIRONMENTS_H
+#define FLUID_ENVIRONMENTS_H
+
+#include "base_geometry.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace SPH
+{
+struct SolidDescription
+{
+    std::string name;
+    SharedPtr<Shape> shape;
+    bool is_moving = false;
+    Vecd center = Vecd::Zero(); /**< of the rotation */
+};
+
+/** Everything is given in the frame of one environment. */
+struct SceneDescription
+{
+    BoundingBoxd bounds; /**< enclose everything in the environment, also moved containers and spilled liquid */
+    Real spacing = 0.0;
+    UnsignedInt environments = 1;
+    Real gap = 0.0;
+    SharedPtr<Shape> fluid;
+    Real density = 1000.0;
+    Real max_speed = 1.0; /**< expected maximum, the speed of sound is 10 times of it */
+    Real viscosity = 0.0; /**< dynamic viscosity */
+    Vecd gravity = Vecd(0.0, 0.0, -9.81);
+    StdVec<SolidDescription> solids;
+};
+
+/** Describes data in the memory of the device or of the host, without owning it. */
+struct DataDescription
+{
+    void *data = nullptr;
+    bool is_integer = false;
+    int bytes = 0;      /**< of one number */
+    int device_id = -1; /**< CUDA device, -1 for the host */
+    std::vector<std::int64_t> shape, strides; /**< in numbers */
+
+    size_t size() const;
+};
+/** Contiguous data in the order of the last index first. Waits for the kernels launched before. */
+void copyToHost(const DataDescription &view, void *host_data);
+void copyFromHost(const DataDescription &view, const void *host_data);
+
+/** Thrown if the simulation of some environments is not possible any more. These can be reset. */
+class DivergenceError : public std::exception
+{
+    std::string message_;
+
+  public:
+    StdVec<UnsignedInt> environments_;
+    explicit DivergenceError(const StdVec<UnsignedInt> &environments);
+    const char *what() const noexcept override { return message_.c_str(); };
+};
+
+/**
+ * @class FluidEnvironments
+ * @brief Not to be used by several threads at the same time.
+ */
+class FluidEnvironments
+{
+    class Implementation;
+    std::unique_ptr<Implementation> implementation_;
+
+  public:
+    explicit FluidEnvironments(const SceneDescription &scene);
+    ~FluidEnvironments();
+
+    /** Advance all environments by the same time. */
+    void step(double duration);
+    /** Required after changing positions. Done automatically after restoring a state. */
+    void update();
+    /** The state 0 is the initial one. Returns the number of the state. */
+    size_t saveState();
+    void overwriteState(size_t state);
+    void restore(const StdVec<UnsignedInt> &environments, size_t state = 0);
+
+    /** Data of the particles. The body is "fluid" or "solids". The particles are sorted during the simulation. */
+    DataDescription particleData(const std::string &body, const std::string &name);
+    StdVec<std::string> particleDataNames(const std::string &body);
+    /** A copy for each environment with a fixed order of the particles, positions are in the frame of the environment.
+     *  It is overwritten by the next call with the same body and name. */
+    DataDescription orderedParticleData(const std::string &body, const std::string &name);
+    /** "Gravity", "Origin", and for the solids "Velocity", "AngularVelocity", "Translation" and "Rotation". */
+    DataDescription environmentData(const std::string &name);
+
+    /** One value for each environment. */
+    StdVec<Real> mechanicalEnergies();
+    StdVec<Real> maximumSpeeds();
+    StdVec<Vecd> averagePositions();
+    StdVec<Real> environmentTimes();
+
+    double time() const;
+    Real spacing() const;
+    Real soundSpeed() const;
+    size_t advectionSteps() const;
+    size_t acousticSteps() const;
+    UnsignedInt environments() const;
+    UnsignedInt particles(const std::string &body) const; /**< for each environment */
+    const StdVec<SolidDescription> &solids() const;
+    void writeVtp(const std::string &folder);
+};
+} // namespace SPH
+#endif // FLUID_ENVIRONMENTS_H

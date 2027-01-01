@@ -1,0 +1,70 @@
+# Python module
+
+Simulates a liquid with a free surface and fixed or moving solids (containers, tools) in many environments
+at the same time. The data stay in the memory of the GPU and are shared with PyTorch without copying them.
+
+## Build
+
+Required are pybind11 and NumPy. PyTorch is optional.
+
+```bash
+cmake -B build -DSPHINXSYS_BUILD_PYTHON_MODULE=ON ...   # other options as usual, e.g. SPHINXSYS_USE_SYCL for the GPU
+cmake --build build --target sphinxsys_python
+PYTHONPATH=build/python python -m unittest discover -s python/tests
+```
+
+Use the Python of the build (`Python_EXECUTABLE`). The libraries of the SYCL compiler have to be found at run time
+(`LD_LIBRARY_PATH`). Without SYCL, the module computes on the CPU in double precision.
+
+## Use
+
+```python
+import numpy as np
+import sphinxsys as sph
+import torch
+
+dp, wall = 0.01, 0.04  # m, distance of the particles and thickness of the walls
+cup = sph.box((-wall, -wall, -wall), (0.2 + wall, 0.2 + wall, 0.2)) - sph.box((0, 0, 0), (0.2, 0.2, 0.3))
+
+# one environment, which is repeated 16 times
+scene = sph.Scene(lower=(-0.2, -0.2, -0.2), upper=(0.4, 0.4, 0.4), spacing=dp, num_envs=16)
+scene.set_fluid(sph.box((0, 0, 0), (0.2, 0.2, 0.1)), density=1000.0, max_speed=1.5, viscosity=1.0e-3)
+scene.add_solid("cup", cup, moving=True, center=(0.1, 0.1, 0.0))
+simulation = scene.build()
+
+velocity = np.zeros((16, 3))
+velocity[:, 0] = np.linspace(-0.2, 0.2, 16)
+simulation.set_velocity("cup", velocity)
+for _ in range(10):
+    simulation.step(0.02)  # s
+    position = torch.from_dlpack(simulation.fluid.ordered("Position"))  # (16, particles, 3), on the GPU
+    print(position.mean(dim=1)[:, 0])
+simulation.reset([0, 3])  # the other environments continue
+```
+
+The velocities can also be written from PyTorch:
+
+```python
+velocities = torch.from_dlpack(simulation.velocities)  # (environments, solids, 3)
+velocities[:, 0, 0] = 0.1
+```
+
+- Shapes are `box`, `sphere`, `cylinder` and `mesh` (STL file), combined with `+` and `-`.
+- `simulation.fluid["Velocity"]` is the memory used by the solver, in which the particles of all environments are mixed.
+  `simulation.fluid.ordered("Velocity")` is sorted by environment, always with the same order of the particles.
+  Its memory is used again by the next call with the same name: use `clone()` to keep the values.
+- `simulation.fluid.names` lists the available data.
+- `save_state()` and `reset(envs, state)` keep and restore states in the memory of the GPU.
+- `DivergenceError.environments` lists the environments in which the simulation failed. Reset them to continue.
+
+[examples/pouring.py](examples/pouring.py) pours water from a cup into a bowl.
+
+## Limits
+
+- One liquid, which is weakly compressible. There is no surface tension and no air.
+- Solids have given velocities. The forces of the liquid on them are not available yet, so that nothing floats.
+- All environments have the same geometry, number of particles and time step. A violent flow in one of them
+  reduces the time step of all.
+- The time step is proportional to the spacing and inversely proportional to `max_speed`.
+- `lower` and `upper` have to enclose everything that moves, otherwise neighboring environments influence each other.
+- One thread at a time for each simulation.
