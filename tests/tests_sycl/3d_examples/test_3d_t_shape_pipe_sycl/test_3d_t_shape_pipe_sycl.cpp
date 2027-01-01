@@ -437,7 +437,7 @@ void run_t_shape_pipe(Parameters &params, bool run_relaxation, bool reload_parti
                               << sph_system.getSystemVariableByName<Real>("PhysicalTime")
                                      ->getValue()
                               << " Dt = " << Dt << " dt = " << dt << "\n";
-                    return;
+                    std::exit(EXIT_FAILURE); // the simulation diverged
                 }
 
                 Real current_time =
@@ -459,7 +459,7 @@ void run_t_shape_pipe(Parameters &params, bool run_relaxation, bool reload_parti
                                          .getSystemVariableByName<Real>("PhysicalTime")
                                          ->getValue()
                                   << " Dt = " << Dt << " dt = " << dt << "\n";
-                        return;
+                        std::exit(EXIT_FAILURE); // the simulation diverged
                     }
                     dt = SMIN(dt, Dt);
                     fluid_acoustic_step_1st_half.exec(dt);
