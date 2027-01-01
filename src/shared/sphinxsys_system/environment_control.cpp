@@ -1,0 +1,32 @@
+#include "environment_control.h"
+
+#include "base_body.h"
+#include "base_particles.hpp"
+
+namespace SPH
+{
+//=================================================================================================//
+EnvironmentGravityForceCK::EnvironmentGravityForceCK(
+    SPHBody &sph_body, Environments &environments, const Vecd &initial_gravity)
+    : LocalDynamics(sph_body), ForcePriorCK(this->particles_, "GravityForceCK"),
+      dv_environment_id_(environments.dvEnvironmentID(*particles_)),
+      dv_gravity_(environments.registerVariable<Vecd>("Gravity", initial_gravity)),
+      dv_mass_(particles_->getVariableByName<Real>("Mass")) {}
+//=================================================================================================//
+EnvironmentMechanicalEnergyCK::EnvironmentMechanicalEnergyCK(SPHBody &sph_body, Environments &environments)
+    : TotalKineticEnergyCK(sph_body),
+      dv_environment_id_(environments.dvEnvironmentID(*particles_)),
+      dv_gravity_(environments.getVariableByName<Vecd>("Gravity")),
+      dv_origin_(environments.dvOrigin()),
+      dv_pos_(particles_->getVariableByName<Vecd>("Position"))
+{
+    quantity_name_ = "TotalMechanicalEnergy";
+}
+//=================================================================================================//
+EnvironmentMotionVariables::EnvironmentMotionVariables(Environments &environments, const std::string &body_name)
+    : dv_translation_(environments.registerVariable<Vec3d>(body_name + "Translation")),
+      dv_velocity_(environments.registerVariable<Vec3d>(body_name + "Velocity")),
+      dv_angular_velocity_(environments.registerVariable<Vec3d>(body_name + "AngularVelocity")),
+      dv_rotation_(environments.registerVariable<Mat3d>(body_name + "Rotation", Mat3d::Identity())) {}
+//=================================================================================================//
+} // namespace SPH
