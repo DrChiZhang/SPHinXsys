@@ -45,10 +45,11 @@ Vecd GeometricCylinder::findClosestPoint(const Vecd &probe_point)
         // Point inside: project to nearest surface
         if (dr >= dh)
             result[0] = axial; // closer to cylindrical surface
-        else if (radial_distance > Eps)
-            result.tail(Dimensions - 1) = probe_point.tail(Dimensions - 1); // closer to end cap
         else
-            result.tail(Dimensions - 1).setZero();
+        {
+            result = probe_point; // closer to end cap
+            result[0] = axial < 0.0 ? -halflength_ : halflength_;
+        }
     }
     else if (dh > 0.0 && dr <= 0.0)
     {
