@@ -30,16 +30,18 @@ class Scene:
     Everything is given in the frame of the environment. ``lower`` and ``upper`` have to enclose all solids,
     also when they are moved, and the liquid, also when it is spilled. Otherwise, neighboring environments
     have an influence on each other. ``spacing`` is the distance of the particles. Walls should be at least
-    4 spacings thick, because thinner ones do not hold back the liquid reliably.
+    4 spacings thick, because thinner ones do not hold back the liquid reliably. ``forces`` are those of the liquid on the solids,
+    see ``Simulation.forces``, which need additional time.
     """
 
-    def __init__(self, lower, upper, spacing, num_envs=1, gravity=(0.0, 0.0, -9.81), gap=0.0):
+    def __init__(self, lower, upper, spacing, num_envs=1, gravity=(0.0, 0.0, -9.81), gap=0.0, forces=False):
         self._description = _sphinxsys.SceneDescription()
         self._description.set_bounds(lower, upper)
         self._description.spacing = spacing
         self._description.environments = num_envs
         self._description.gravity = gravity
         self._description.gap = gap
+        self._description.has_forces = forces
         self._solids = {}
 
     def set_fluid(self, shape, density=1000.0, max_speed=1.0, viscosity=0.0):
@@ -103,6 +105,7 @@ class Simulation:
     def __init__(self, scene):
         self._moving = dict(scene._solids)
         self._solid_index = {name: index for index, name in enumerate(self._moving)}
+        self._has_forces = scene._description.has_forces
         self._simulation = _sphinxsys.Simulation(scene._description)
         self.fluid = _Body(self._simulation, "fluid")
         self.solids = _Body(self._simulation, "solids")
@@ -191,6 +194,16 @@ class Simulation:
         """(environments, solids, 3, 3), from the initial orientation"""
         return self._environment_data("Rotation")
 
+    @property
+    def forces(self):
+        """(environments, solids, 3), of the liquid on the solids, averaged over the last :meth:`step`."""
+        return self._force_data("AverageForce")
+
+    @property
+    def torques(self):
+        """(environments, solids, 3), as the forces and about the centers, which move with the solids."""
+        return self._force_data("AverageTorque")
+
     def set_gravity(self, gravity, envs=None):
         """One vector or one for each of the environments, which are all by default."""
         self._set(self.gravity, (), gravity, envs)
@@ -228,6 +241,11 @@ class Simulation:
     def _environment_data(self, name):
         _wait_for_torch()
         return self._simulation.environment_data(name)
+
+    def _force_data(self, name):
+        if not self._has_forces:
+            raise Error("the forces are only computed for a scene with forces=True")
+        return self._environment_data(name)
 
     def _check_index(self, env):
         if not (isinstance(env, int) and 0 <= env < self.num_envs):

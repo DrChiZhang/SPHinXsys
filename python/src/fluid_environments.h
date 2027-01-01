@@ -59,6 +59,7 @@ struct SceneDescription
     Real viscosity = 0.0; /**< dynamic viscosity */
     Vecd gravity = Vecd(0.0, 0.0, -9.81);
     StdVec<SolidDescription> solids;
+    bool has_forces = false; /**< compute the forces of the liquid on the solids */
 };
 
 /** Describes data in the memory of the device or of the host, without owning it. */
@@ -115,7 +116,8 @@ class FluidEnvironments
     /** A copy for each environment with a fixed order of the particles, positions are in the frame of the environment.
      *  It is overwritten by the next call with the same body and name. */
     DataDescription orderedParticleData(const std::string &body, const std::string &name);
-    /** "Gravity", "Origin", and for the solids "Velocity", "AngularVelocity", "Translation" and "Rotation". */
+    /** "Gravity", "Origin", and for the solids "Velocity", "AngularVelocity", "Translation" and "Rotation",
+     *  with the forces also "AverageForce" and "AverageTorque" of the last step. */
     DataDescription environmentData(const std::string &name);
 
     /** One value for each environment. */

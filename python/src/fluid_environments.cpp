@@ -326,6 +326,31 @@ class FluidEnvironments::Implementation
     EnvironmentReduceCK<Policy, MaximumNorm<Vecd>> maximum_speeds_;
     EnvironmentReduceCK<Policy, QuantityAverage<Vecd>> average_positions_;
     EnvironmentMotionCK<Policy> motion_;
+    struct Forces /**< of the liquid on the solids */
+    {
+        Contact<> contact_;
+        UpdateRelation<Policy, Contact<>> update_relation_;
+        InteractionDynamicsCK<Policy, FSI::PressureForceOnStructure<fluid_dynamics::AcousticStep2ndHalf<
+                                          Contact<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>>>>
+            pressure_force_;
+        UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<
+                                                    Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
+            viscous_force_;
+        UniquePtr<EnvironmentForceCK<Policy>> total_;
+
+        Forces(SolidBody &solids, FluidBody &fluid, EnvironmentMotionCK<Policy> &motion, bool is_viscous)
+            : contact_(solids, fluid), update_relation_(contact_), pressure_force_(contact_)
+        {
+            StdVec<std::string> names{"PressureForceFromFluid"};
+            if (is_viscous)
+            {
+                viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(contact_);
+                names.push_back("ViscousForceFromFluid");
+            }
+            total_ = makeUnique<EnvironmentForceCK<Policy>>(motion, names);
+        };
+    };
+    UniquePtr<Forces> forces_;
     UniquePtr<BodyStatesRecordingToVtpCK<Policy>> recording_;
 
     struct BodyData
@@ -399,6 +424,8 @@ class FluidEnvironments::Implementation
         {
             viscous_force_ = makeUnique<InteractionDynamicsCK<Policy, fluid_dynamics::ViscousForceWithWallCK>>(inner_, contact_);
         }
+        if (scene_.has_forces)
+            forces_ = makeUnique<Forces>(solids_, fluid_, motion_, scene_.viscosity > 0.0);
         for (const SolidDescription &solid : scene_.solids)
             is_any_moving_ = is_any_moving_ || solid.is_moving;
         setupBodyData(fluid_data_, fluid_);
@@ -455,6 +482,8 @@ class FluidEnvironments::Implementation
             solid_cells_.exec();
         fluid_cells_.exec();
         update_relation_.exec();
+        if (forces_)
+            forces_->update_relation_.exec();
         is_changed_ = false;
     };
 
@@ -492,6 +521,8 @@ class FluidEnvironments::Implementation
         if (is_changed_)
             update();
         gravity_.exec();
+        if (forces_)
+            forces_->total_->startAverage();
 
         bool is_last = false;
         for (double remaining = duration; !is_last;)
@@ -504,6 +535,8 @@ class FluidEnvironments::Implementation
             indicator_.exec();
             if (viscous_force_)
                 viscous_force_->exec();
+            if (forces_ && forces_->viscous_force_)
+                forces_->viscous_force_->exec();
 
             bool is_last_acoustic = false;
             for (double relaxation = advection_dt; !is_last_acoustic;)
@@ -521,6 +554,11 @@ class FluidEnvironments::Implementation
                 if (is_any_moving_)
                     motion_.exec(Real(dt));
                 second_half_.exec(Real(dt));
+                if (forces_)
+                {
+                    forces_->pressure_force_.exec(Real(dt));
+                    forces_->total_->exec(Real(dt));
+                }
                 time_ += dt;
                 ++acoustic_steps_;
             }
@@ -529,6 +567,8 @@ class FluidEnvironments::Implementation
                 sort_.exec();
             update();
         }
+        if (forces_)
+            forces_->total_->finishAverage();
         system_.svPhysicalTime().setValue(Real(time_));
         checkDivergence();
         synchronize(); // the data may be used by other libraries

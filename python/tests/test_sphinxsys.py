@@ -205,6 +205,45 @@ class Simulation(unittest.TestCase):
         np.testing.assert_allclose(moved[:, solid == 1], np.broadcast_to((0, 0, 0.05), moved[:, solid == 1].shape), atol=1e-5)
         self.assertLess(np.abs(moved[:, solid == 0]).max(), 1e-6)
 
+    def test_forces(self):
+        scene = sph.Scene(-WALL * np.ones(3), (1 + WALL,) * 3, DP, num_envs=2, gravity=(0, 0, -1), forces=True)
+        scene.set_fluid(sph.box((0, 0, 0), (1, 1, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
+        scene.add_solid("tank", tank((1, 1, 1)))
+        scene.add_solid("block", sph.box((0.3, 0.3, 0.15), (0.7, 0.7, 0.35)), moving=True)
+        simulation = scene.build()
+        gravity = np.array([[0, 0, -1], [0.3, 0, -1]])
+        simulation.set_gravity(gravity)
+        simulation.set_velocity("block", angular_velocity=(0, 0.3, 0))
+        particle_mass = DP**3
+        mass = simulation.fluid.particles_per_env * particle_mass
+
+        def momentum():
+            return simulation.fluid.ordered("Velocity").numpy().astype(float).sum(axis=1) * particle_mass
+
+        for _ in range(4):
+            before = momentum()
+            simulation.step(0.25)
+            change = (momentum() - before) / 0.25
+            np.testing.assert_allclose(simulation.forces.numpy().sum(axis=1), mass * gravity - change, atol=5e-5)
+        force = simulation.forces.numpy()
+        self.assertAlmostEqual(force[0, 1, 2], 0.4 * 0.4 * 0.2, delta=0.006)  # buoyancy
+        self.assertGreater(force[1, :, 0].sum(), 0.05)
+
+        # from the forces of the particles, in a single time step
+        steps = simulation.acoustic_steps
+        simulation.step(1.0e-4)
+        self.assertEqual(simulation.acoustic_steps, steps + 1)
+        particle_force = sum(simulation.solids.ordered(name + "ForceFromFluid").numpy() for name in ("Pressure", "Viscous"))
+        solid = simulation.solids.ordered("ComponentID").numpy()[0] == 1
+        arm = simulation.solids.ordered("Position").numpy()[:, solid] - [0.5, 0.5, 0.25]
+        np.testing.assert_allclose(simulation.forces.numpy()[:, 1], particle_force[:, solid].sum(axis=1), atol=1e-6)
+        np.testing.assert_allclose(simulation.torques.numpy()[:, 1],
+                                   np.cross(arm, particle_force[:, solid]).sum(axis=1), atol=1e-6)
+        simulation.reset([1])
+        self.assertEqual(np.abs(simulation.forces.numpy()[1]).max(), 0.0)
+        with self.assertRaisesRegex(sph.Error, "forces=True"):
+            dambreak(1).forces
+
     def test_divergence(self):
         undisturbed, simulation = dambreak(3), dambreak(3)
         for value in (np.nan, 1.0e3):

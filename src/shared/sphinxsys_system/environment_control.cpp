@@ -32,6 +32,10 @@ EnvironmentMotionVariables::EnvironmentMotionVariables(
       dv_angular_velocity_(environments.registerVariable<Vec3d>(
           body_name + "AngularVelocity", Vec3d::Zero(), components)),
       dv_rotation_(environments.registerVariable<Mat3d>(
-          body_name + "Rotation", Mat3d::Identity(), components)) {}
+          body_name + "Rotation", Mat3d::Identity(), components)),
+      dv_force_(environments.registerVariable<Vec3d>(
+          body_name + "Force", Vec3d::Zero(), components)),
+      dv_torque_(environments.registerVariable<Vec3d>(
+          body_name + "Torque", Vec3d::Zero(), components)) {}
 //=================================================================================================//
 } // namespace SPH

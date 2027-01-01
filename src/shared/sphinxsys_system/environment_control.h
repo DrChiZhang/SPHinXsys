@@ -131,10 +131,14 @@ class EnvironmentMotionVariables
     DiscreteVariable<Mat3d> *dvRotation() { return dv_rotation_; };
     DiscreteVariable<Vec3d> *dvVelocity() { return dv_velocity_; };
     DiscreteVariable<Vec3d> *dvAngularVelocity() { return dv_angular_velocity_; };
+    /** Zero without EnvironmentForceCK. The torque is that about the moved center. */
+    DiscreteVariable<Vec3d> *dvForce() { return dv_force_; };
+    DiscreteVariable<Vec3d> *dvTorque() { return dv_torque_; };
 
   protected:
     DiscreteVariable<Vec3d> *dv_translation_, *dv_velocity_, *dv_angular_velocity_;
     DiscreteVariable<Mat3d> *dv_rotation_;
+    DiscreteVariable<Vec3d> *dv_force_, *dv_torque_;
 };
 
 /**
@@ -200,6 +204,11 @@ class EnvironmentMotionCK : public EnvironmentMotionVariables, public BaseDynami
     virtual ~EnvironmentMotionCK() {};
 
     UnsignedInt NumberOfComponents() const { return components_; };
+    Environments &getEnvironments() { return environments_; };
+    SPHBody &getSPHBody() { return sph_body_; };
+    DiscreteVariable<UnsignedInt> *dvComponentID() { return dv_component_id_; };
+    /** The initial positions of the centers in the frame of the environment. */
+    DiscreteVariable<Vec3d> *dvCenter() { return &dv_center_; };
 
     void setVelocity(UnsignedInt environment, const Vec3d &velocity,
                      const Vec3d &angular_velocity = Vec3d::Zero(), UnsignedInt component = 0)
