@@ -1,4 +1,5 @@
 #include "base_geometry.h"
+#include "sphinxsys_error.h"
 
 #include "io_environment.h"
 namespace SPH
@@ -17,9 +18,7 @@ BoundingBoxd Shape::getBounds()
 
     if (bounding_box_.BoundSize().norm() < SqrtEps)
     {
-        std::cout << "\n Error: the Bounding box is unreasonably small! " << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the Bounding box is unreasonably small";
     }
 
     return bounding_box_;
@@ -111,9 +110,7 @@ bool BinaryShapes::checkContain(const Vecd &pnt, bool BOUNDARY_INCLUDED)
         }
         default:
         {
-            std::cout << "\n FAILURE: the boolean operation is not applicable!" << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            throw;
+            throw SPHError(__FILE__, __LINE__) << "the boolean operation is not applicable";
         }
         }
     }

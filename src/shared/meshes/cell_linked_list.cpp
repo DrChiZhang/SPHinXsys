@@ -1,4 +1,5 @@
 #include "cell_linked_list.h"
+#include "sphinxsys_error.h"
 #include "adaptation.h"
 #include "base_kernel.h"
 #include "base_particles.h"
@@ -240,9 +241,7 @@ UnsignedInt CellLinkedList<AdaptiveSmoothingLength>::getMeshLevel(Real particle_
             return level - 1;
     }
 
-    std::cout << "\n Error: CellLinkedList level searching out of bound!" << std::endl;
-    std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-    exit(1);
+    throw SPHError(__FILE__, __LINE__) << "CellLinkedList level searching out of bound";
     return 999; // means an error in level searching
 };
 //=================================================================================================//

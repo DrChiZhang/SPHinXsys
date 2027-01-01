@@ -1,4 +1,5 @@
 #include "geometric_element_and_shape_3d.h"
+#include "sphinxsys_error.h"
 #include "geometric_shape.h"
 
 #include "io_environment.h"
@@ -12,15 +13,11 @@ GeometricCylinder::GeometricCylinder(Real radius, Real halflength)
 {
     if (radius < 0.0)
     {
-        std::cout << "\n Error: the GeometricCylinder radius must be positive! " << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the GeometricCylinder radius must be positive";
     }
     if (halflength < 0.0)
     {
-        std::cout << "\n Error: the GeometricCylinder halflength must be positive! " << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the GeometricCylinder halflength must be positive";
     }
 }
 //=================================================================================================//

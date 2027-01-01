@@ -7,6 +7,7 @@
 #pragma once
 
 #include "regression_test_base.h"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -30,8 +31,7 @@ RegressionTestBase<ObserveMethodType>::RegressionTestBase(Args &&...args)
 
     if (!fs::exists(runtimes_filefullpath_) && !generate_regression_data_)
     {
-        std::cout << "Error: " << runtimes_filefullpath_ << " is missing for regression test! " << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << runtimes_filefullpath_ << " is missing for regression test";
     }
     else
     {
@@ -175,9 +175,8 @@ void RegressionTestBase<ObserveMethodType>::readResultFromXml(int run_index)
         {
             if (!fs::exists(result_filefullpath_))
             {
-                std::cout << "\n Error: the input file:" << result_filefullpath_ << " is not exists" << std::endl;
-                std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-                exit(1);
+                throw SPHError(__FILE__, __LINE__) << "the input file " << result_filefullpath_
+                    << " does not exist";
             }
         }
 

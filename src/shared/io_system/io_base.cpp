@@ -1,4 +1,5 @@
 #include "io_base.hpp"
+#include "sphinxsys_error.h"
 
 #include "base_body_part.h"
 #include "base_dynamics.h"
@@ -26,18 +27,13 @@ void BaseIO::checkBodyIncluded(const SPHBodyVector &bodies, SPHBody *sph_body)
 
     if (result == bodies.end())
     {
-        std::cout << "\n Error: the body: " << sph_body->Name()
-                  << " is not in the recording body list" << std::endl;
-
-        std::cout << "Recording body list: " << std::endl;
+        std::string body_list;
         for (size_t i = 0; i < bodies.size(); ++i)
         {
-            std::cout << bodies[i]->Name() << ", ";
+            body_list += (i == 0 ? "" : ", ") + bodies[i]->Name();
         }
-        std::cout << std::endl;
-
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the body " << sph_body->Name()
+            << " is not in the recording body list: " << body_list;
     }
 }
 //=============================================================================================//
@@ -187,10 +183,8 @@ void RestartIO::readFromFile(size_t restart_step)
 
         if (!found)
         {
-            std::cout << "\n Error: body " << body_name << " not found in restart file: "
-                      << overall_filefullpath << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "body " << body_name << " not found in restart file: "
+                << overall_filefullpath;
         }
     }
 }

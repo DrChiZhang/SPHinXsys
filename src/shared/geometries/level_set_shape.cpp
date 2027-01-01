@@ -1,4 +1,5 @@
 #include "level_set_shape.hpp"
+#include "sphinxsys_error.h"
 
 #include "adaptation.h"
 #include "all_io.h"
@@ -59,9 +60,7 @@ BoundingBoxd LevelSetShape::findBounds()
 {
     if (!is_bounds_found_)
     {
-        std::cout << "\n FAILURE: LevelSetShape bounds should be defined at construction!" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "LevelSetShape bounds should be defined at construction";
     }
     return bounding_box_;
 }

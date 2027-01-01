@@ -1,4 +1,5 @@
 #include "general_reduce_ck.h"
+#include "base_particles.hpp"
 namespace SPH
 {
 //=================================================================================================//

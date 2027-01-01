@@ -31,6 +31,7 @@
 #define SPHINXSYS_VARIABLE_H
 
 #include "base_data_type_package.h"
+#include "sphinxsys_error.h"
 #include "device_writable.h"
 #include "execution_policy.h"
 #include "ownership.h"
@@ -284,9 +285,8 @@ class DiscreteVariable : public Quantity
         }
         else
         {
-            std::cout << "\n Error: the variable '" << this->name_
-                      << "' does not have a entry named '" << entry_name << "'!" << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "the variable '" << this->name_
+                << "' does not have an entry named '" << entry_name << "'";
         }
     };
 
@@ -301,9 +301,8 @@ class DiscreteVariable : public Quantity
     {
         if (begin_index + fill_size > size_)
         {
-            std::cout << "\n Error: trying to fill data out of range in DiscreteVariable '"
-                      << this->name_ << "'!" << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__)
+                << "trying to fill data out of range in DiscreteVariable '" << this->name_ << "'";
         }
 
         for (UnsignedInt i = begin_index; i < begin_index + fill_size; ++i)
@@ -326,9 +325,8 @@ class DiscreteVariable : public Quantity
     {
         if (width_ != 1)
         {
-            std::cout << "\n Error: the variable '" << this->name_
-                      << "' is not a single entry variable!" << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "the variable '" << this->name_
+                << "' is not a single entry variable";
         }
 
         return DataView<DataType>(DelegatedData(ex_policy));
@@ -339,9 +337,8 @@ class DiscreteVariable : public Quantity
     {
         if (entry >= width_)
         {
-            std::cout << "\n Error: entry index out of range in variable '"
-                      << this->name_ << "'!" << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "entry index out of range in variable '" << this->name_
+                << "'";
         }
 
         return EntryView<DataType>(DelegatedData(ex_policy), entry, width_);

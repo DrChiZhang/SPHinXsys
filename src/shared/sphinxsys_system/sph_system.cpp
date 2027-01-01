@@ -1,4 +1,5 @@
 #include "sph_system.hpp"
+#include "sphinxsys_error.h"
 
 #include "base_body_relation.h"
 #include "geometric_shape.h"
@@ -63,8 +64,7 @@ void SPHSystem::setLogLevel(size_t log_level)
 {
     if (log_level < 0 || log_level > 6)
     {
-        std::cerr << "Log level must be between 0 and 6.\n";
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "log level must be between 0 and 6, but is " << log_level;
     }
 
     log_level_ = log_level;
@@ -120,7 +120,7 @@ SPHSystem *SPHSystem::handleCommandlineOptions(int ac, char *av[])
         if (vm.count("help"))
         {
             std::cout << desc << "\n";
-            exit(0);
+            exit(0); // intended, the program is only asked for its options
         }
 
         if (vm.count("relax"))
@@ -190,12 +190,12 @@ SPHSystem *SPHSystem::handleCommandlineOptions(int ac, char *av[])
 
         if (vm.count("log_level"))
         {
-            log_level_ = vm["log_level"].as<int>();
-            if (log_level_ < 0 || log_level_ > 6)
+            int log_level = vm["log_level"].as<int>();
+            if (log_level < 0 || log_level > 6)
             {
-                std::cerr << "Log level must be between 0 and 6.\n";
-                exit(1);
+                throw SPHError(__FILE__, __LINE__) << "log level must be between 0 and 6, but is " << log_level;
             }
+            log_level_ = log_level;
             std::cout << "Log level was set to " << log_level_ << ".\n";
             spdlog::set_level(static_cast<spdlog::level::level_enum>(log_level_));
         }
@@ -204,14 +204,9 @@ SPHSystem *SPHSystem::handleCommandlineOptions(int ac, char *av[])
             std::cout << "Log level was set to default (info).\n";
         }
     }
-    catch (std::exception &e)
+    catch (const po::error &e)
     {
-        std::cerr << "error: " << e.what() << "\n";
-        exit(1);
-    }
-    catch (...)
-    {
-        std::cerr << "Exception of unknown type!\n";
+        throw SPHError(__FILE__, __LINE__) << "invalid command line: " << e.what();
     }
 
     return this;

@@ -1,4 +1,5 @@
 #include "surface_tension.hpp"
+#include "force_prior.hpp"
 
 namespace SPH
 {

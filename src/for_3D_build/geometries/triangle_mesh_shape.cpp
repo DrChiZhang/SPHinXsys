@@ -1,4 +1,5 @@
 #include "triangle_mesh_shape.h"
+#include "sphinxsys_error.h"
 
 #include "io_environment.h"
 #include "sph_system.h"
@@ -180,9 +181,7 @@ TriangleMeshShapeSTL::TriangleMeshShapeSTL(const std::string &file_name, const T
     std::string file_path_name = io_env.InputFolder() + "/" + file_name;
     if (!fs::exists(file_path_name))
     {
-        std::cout << "\n Error: the input file:" << file_path_name << " is not exists" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        throw;
+        throw SPHError(__FILE__, __LINE__) << "the input file " << file_path_name << " does not exist";
     }
     initializeFromSTLMesh(file_path_name, transform, scale_factor);
 }

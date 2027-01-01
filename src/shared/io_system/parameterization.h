@@ -31,6 +31,7 @@
 #define SPHINXSYS_PARAMETERIZATION_H
 
 #include "data_type.h"
+#include "sphinxsys_error.h"
 #include "xml_parser.h"
 
 #include <string>
@@ -82,9 +83,8 @@ class BaseParameterization : public BaseClassType
         }
         else
         {
-            std::cout << "\n Error: the variable '" << variable_name << "' is given not in project_parameters.dat !" << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__) << "the variable '" << variable_name
+                << "' is not given in project_parameters.dat";
         }
     };
 

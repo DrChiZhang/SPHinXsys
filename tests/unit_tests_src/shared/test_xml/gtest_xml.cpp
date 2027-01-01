@@ -296,8 +296,7 @@ TEST(test_XmlParser, MissingAttribute)
 {
 	XmlParser xml_parser("xml_parser", "data");
 	Real value = 0.0;
-	EXPECT_EXIT(xml_parser.queryAttributeValue(xml_parser.first_element_, "Missing", value),
-				testing::ExitedWithCode(1), "");
+	EXPECT_THROW(xml_parser.queryAttributeValue(xml_parser.first_element_, "Missing", value), SPHError);
 }
 
 

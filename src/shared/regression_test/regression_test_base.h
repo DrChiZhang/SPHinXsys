@@ -30,6 +30,7 @@
 #define REGRESSION_TEST_BASE_H
 
 #include "all_io.h"
+#include "sphinxsys_error.h"
 #include "all_physical_dynamics.h"
 #include "xml_parser.h"
 
@@ -110,9 +111,8 @@ class RegressionTestBase : public ObserveMethodType
     {
         if (!isIterationStepChanged(iteration))
         {
-            std::cout << "\n Error: the iteration step is not changed (duplicated observation)." << std::endl;
-            std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-            exit(1);
+            throw SPHError(__FILE__, __LINE__)
+                << "the iteration step is not changed (duplicated observation).";
         }
         ObserveMethodType::writeToFile(iteration); /* used for visualization (.dat)*/
         rememberObservations(iteration);           /* remember all observation used for regression test. (.xml) */

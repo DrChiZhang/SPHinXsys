@@ -2,6 +2,7 @@
 #define RELATION_CK_HPP
 
 #include "relation_ck.h"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -60,10 +61,8 @@ void Relation<SourceIdentifier, TargetIdentifier>::increaseNeighborCapacity(
     size_t storage_size = (size_t(offset_list_size_) + lists - 1) / lists * lists * neighbor_capacity_;
     if (storage_size + storage_size / 4 > size_t(MaxUnsignedInt))
     {
-        std::cout << "\n Error: the neighbor lists of relation '" << name_ << "' with "
-                  << neighbor_capacity_ << " neighbors for each particle are too large!" << std::endl;
-        std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "the neighbor lists of relation '" << name_ << "' with "
+            << neighbor_capacity_ << " neighbors for each particle are too large";
     }
     dv_target_neighbor_index_->reallocateData(ex_policy, UnsignedInt(storage_size));
     resetComputingKernelUpdated();

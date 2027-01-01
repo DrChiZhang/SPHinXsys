@@ -6,6 +6,7 @@
 #pragma once
 
 #include "time_window_method.h"
+#include "sphinxsys_error.h"
 
 namespace SPH
 {
@@ -24,9 +25,7 @@ RegressionTestTimeWindow<ObserveMethodType>::RegressionTestTimeWindow(Args &&...
 template <class ObserveMethodType>
 void RegressionTestTimeWindow<ObserveMethodType>::reportError(const std::string &message) const
 {
-    std::cout << "\n Error: " << message << "." << std::endl;
-    std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-    exit(1);
+    throw SPHError(__FILE__, __LINE__) << message << ".";
 }
 //=================================================================================================//
 template <class ObserveMethodType>
@@ -168,9 +167,9 @@ void RegressionTestTimeWindow<ObserveMethodType>::testResult(Real scatter_factor
 
     if (failures != 0)
     {
-        std::cout << "The result of " << this->quantity_name_ << " is not correct: " << failures << " of "
-                  << windows * observations << " time-window averages are beyond the tolerance!" << std::endl;
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "The result of " << this->quantity_name_
+            << " is not correct: " << failures << " of " << windows * observations
+            << " time-window averages are beyond the tolerance";
     }
     std::cout << "The result of " << this->quantity_name_ << " is correct based on the time-window regression test! "
               << "The largest difference is " << largest_ratio << " of the tolerance." << std::endl;

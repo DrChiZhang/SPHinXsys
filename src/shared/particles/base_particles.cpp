@@ -1,4 +1,5 @@
 #include "base_particles.hpp"
+#include "sphinxsys_error.h"
 
 #include "base_body.h"
 #include "sphinxsys_bitmask.h"
@@ -102,9 +103,8 @@ void BaseParticles::checkEnoughReserve()
 {
     if (TotalRealParticles() >= particles_bound_)
     {
-        std::cout << "\n Error: Not enough particle reserve! \n"
-                  << " Please ensure the particle reserve size when generating particles. \n";
-        exit(EXIT_FAILURE);
+        throw SPHError(__FILE__, __LINE__) << "Not enough particle reserve."
+            << " Please ensure the particle reserve size when generating particles.";
     }
 }
 //=================================================================================================//
@@ -190,10 +190,8 @@ void BaseParticles::readReloadXmlFile(const std::string &filefullpath, const std
         }
         body_element = body_element->NextSiblingElement("body");
     }
-    std::cout << "\n Error: body " << body_name << " not found in reload file: "
-              << filefullpath << std::endl;
-    std::cout << __FILE__ << ':' << __LINE__ << std::endl;
-    exit(1);
+    throw SPHError(__FILE__, __LINE__) << "body " << body_name << " not found in reload file: "
+        << filefullpath;
 }
 //=================================================================================================//
 void BaseParticles::writeParticlesToXml(XmlParser &xml_parser, TinyXMLElement *body_element)

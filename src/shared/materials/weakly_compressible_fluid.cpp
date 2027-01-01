@@ -1,4 +1,5 @@
 #include "weakly_compressible_fluid.hpp"
+#include "sphinxsys_error.h"
 
 #include "base_particles.hpp"
 
@@ -110,9 +111,8 @@ void WeaklyCompressibleMultiPhase::addPurePhases(const NamesAndDensities &pure_p
 {
     if (is_phases_set_)
     {
-        std::cout << "\n Error in WeaklyCompressibleMultiPhase::addPurePhases :"
-                  << " Phases have been set, cannot add more phase ! \n ";
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "in WeaklyCompressibleMultiPhase::addPurePhases :"
+            << " Phases have been set, cannot add more phase";
     }
 
     for (const auto &pure_phase : pure_phases)
@@ -129,9 +129,8 @@ void WeaklyCompressibleMultiPhase::addMultiSpeciesPhases(
 {
     if (is_phases_set_)
     {
-        std::cout << "\n Error in WeaklyCompressibleMultiPhase::addMultiSpeciesPhases :"
-                  << " Phases have been set, cannot add more phase ! \n ";
-        exit(1);
+        throw SPHError(__FILE__, __LINE__) << "in WeaklyCompressibleMultiPhase::addMultiSpeciesPhases :"
+            << " Phases have been set, cannot add more phase";
     }
 
     for (const auto &multi_species_phase : multi_species_phases)
@@ -152,9 +151,8 @@ WeaklyCompressibleFluid &WeaklyCompressibleMultiPhase::getPurePhaseByName(const 
             return *pure_phase_list_[k];
         }
     }
-    std::cout << "\n Error in WeaklyCompressibleMultiPhase::getPurePhaseByName :"
-              << " Cannot find the pure phase with name " << phase_name << " ! \n ";
-    exit(1);
+    throw SPHError(__FILE__, __LINE__) << "in WeaklyCompressibleMultiPhase::getPurePhaseByName :"
+        << " Cannot find the pure phase with name " << phase_name;
 }
 //=================================================================================================//
 WeaklyCompressibleMultiSpecies &WeaklyCompressibleMultiPhase::getMultiSpeciesPhaseByName(
@@ -167,9 +165,9 @@ WeaklyCompressibleMultiSpecies &WeaklyCompressibleMultiPhase::getMultiSpeciesPha
             return *multi_species_phase_list_[k];
         }
     }
-    std::cout << "\n Error in WeaklyCompressibleMultiPhase::getMultiSpeciesPhaseByName :"
-              << " Cannot find the multi-species phase with name " << phase_name << " ! \n ";
-    exit(1);
+    throw SPHError(__FILE__, __LINE__)
+        << "in WeaklyCompressibleMultiPhase::getMultiSpeciesPhaseByName :"
+        << " Cannot find the multi-species phase with name " << phase_name;
 }
 //=================================================================================================//
 UnsignedInt WeaklyCompressibleMultiPhase::NumberOfMixtures() const
@@ -181,9 +179,9 @@ void WeaklyCompressibleMultiPhase::initializeLocalParameters(BaseParticles *base
 {
     if (!is_phases_set_)
     {
-        std::cout << "\n Error in WeaklyCompressibleMultiPhase::initializeLocalParameters :"
-                  << " Phases have not been set, cannot initialize local parameters ! \n ";
-        exit(1);
+        throw SPHError(__FILE__, __LINE__)
+            << "in WeaklyCompressibleMultiPhase::initializeLocalParameters :"
+            << " Phases have not been set, cannot initialize local parameters";
     }
     Fluid::initializeLocalParameters(base_particles);
     dv_rho0_ = base_particles->registerStateVariable<Real>("ReferenceDensity", ReferenceDensity());
