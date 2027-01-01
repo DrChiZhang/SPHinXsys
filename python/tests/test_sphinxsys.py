@@ -360,6 +360,17 @@ class Simulation(unittest.TestCase):
         np.testing.assert_allclose(contact + drive, [0, 0, weight], atol=0.02)
         simulation.reset([1])
         np.testing.assert_allclose(simulation.target_velocities.numpy()[1], 0.0)
+        # released in one environment
+        simulation.reset()
+        simulation.set_drive_limits("tool", 0.0, 0.0, envs=[2])
+        simulation.step(0.3)
+        height = simulation.translations.numpy()[:, 1, 2]
+        np.testing.assert_allclose(height, [0.0, 0.0, -0.5 * 0.3 ** 2], atol=2e-3)
+        np.testing.assert_allclose(simulation.drive_forces.numpy()[2, 1], 0.0, atol=1e-6)
+        simulation.reset([2])
+        self.assertAlmostEqual(simulation.max_forces.numpy()[2, 1], 0.5, places=6)
+        with self.assertRaisesRegex(sph.Error, "not driven"):
+            simulation.set_drive_limits("tank", 0.0, 0.0)
         with self.assertRaisesRegex(sph.Error, "max_force"):
             scene.add_solid("other", sph.sphere((0, 0, 0), 1), moving=True, density=1.0)
         with self.assertRaisesRegex(sph.Error, "no joint"):

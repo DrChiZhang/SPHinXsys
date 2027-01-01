@@ -299,6 +299,16 @@ class Simulation:
         return self._environment_data("TargetAngularVelocity")
 
     @property
+    def max_forces(self):
+        """(environments, solids), limits of the drives"""
+        return self._environment_data("MaximumForce")
+
+    @property
+    def max_torques(self):
+        """(environments, solids), limits of the drives"""
+        return self._environment_data("MaximumTorque")
+
+    @property
     def drive_forces(self):
         """(environments, solids, 3), of the drives on driven solids, averaged over the last :meth:`step`."""
         return self._environment_data("DriveAverageForce")
@@ -377,6 +387,16 @@ class Simulation:
     def inlet_area(self, name):
         """The cross section filled by particles, which is different from that of the circle."""
         return self._simulation.inlet_area(self._index_of_inlet(name))
+
+    def set_drive_limits(self, solid, max_force, max_torque, envs=None):
+        """Of a driven solid. It is free with zero for both, e.g. if it is released by a gripper."""
+        index = self._index_of_solid(solid)
+        if solid not in self._driven:
+            raise Error(f"solid '{solid}' is not driven")
+        if not (np.min(max_force) >= 0.0 and np.min(max_torque) >= 0.0):
+            raise Error("the limits of a drive must not be negative")
+        self._set(self.max_forces, (index,), max_force, envs)
+        self._set(self.max_torques, (index,), max_torque, envs)
 
     # ------ observation, one value for each environment ------
     def energies(self):

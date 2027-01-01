@@ -58,6 +58,7 @@ velocities[:, 0, 0] = 0.1
   the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
 - `add_solid(..., moving=True, density=..., max_force=..., max_torque=...)` is a driven solid, e.g. a tool held by a robot:
   it is accelerated to the velocities given by `set_velocity()`, but stopped by obstacles. `drive_forces` are those of the drive.
+  `set_drive_limits(name, 0, 0)` releases it.
 - `add_joint("hinge", "lid", "box", position, axis)` connects two solids, or a solid with the frame of the environment.
   Other types are "fixed", "slider" and "ball". `joint_forces` and `joint_torques` are available.
 - `add_inlet()` is a nozzle, whose speed is changed for each environment with `set_inlet()`, and `add_outlet()` a box
