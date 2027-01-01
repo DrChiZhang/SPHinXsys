@@ -15,12 +15,27 @@ def create_renderer(model, particles, width, height):
     return mujoco.Renderer(model, height, width, max_geom=model.ngeom + particles + 1000)
 
 
+def visible(positions, spacing):
+    """Without the particles which are hidden, because there are others in all 26 cells around them"""
+    if len(positions) == 0:
+        return positions
+    cells = np.floor((positions - positions.min(axis=0)) / (1.1 * spacing)).astype(int) + 1
+    shape = cells.max(axis=0) + 2
+    if np.prod(shape, dtype=float) > 1.0e8:  # some of them are far away
+        return positions
+    filled = np.zeros(shape, bool)
+    filled[tuple(cells.T)] = True
+    for axis in range(3):  # afterwards, a cell is only filled if the ones around it are
+        filled = filled & np.roll(filled, 1, axis) & np.roll(filled, -1, axis)
+    return positions[~filled[tuple(cells.T)]]
+
+
 def draw(renderer, model, data, positions, spacing, camera=None, color=WATER):
     """``data`` has to contain the positions of the bodies, e.g. by ``mujoco.mj_forward``."""
     renderer.update_scene(data, -1 if camera is None else camera)
     scene, matrix, size = renderer.scene, np.eye(3).ravel(), np.full(3, 0.6 * spacing)
     color = np.array(color, np.float32)
-    for position in np.asarray(positions, float)[:scene.maxgeom - scene.ngeom]:
+    for position in visible(np.asarray(positions, float), spacing)[:scene.maxgeom - scene.ngeom]:
         mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, size, position, matrix, color)
         scene.ngeom += 1
     return renderer.render()

@@ -91,7 +91,7 @@ class ScoopingTask:
                                   robot.Box((-handle, y1 + wall - thickness, z0 + height), (handle, y1 + wall, top))],
                         mass=0.12, color=(0.9, 0.5, 0.2, 1.0))
         cell.add_camera("front", (0.60, -0.50, 0.50), (-0.03, -0.03, 0.08))
-        cell.add_camera("wrist", (-0.10, 0.0, -0.10), (0.0, 0.0, 0.05), fovy=70.0, up=(1, 0, 0), on_gripper=True)
+        cell.add_camera("wrist", (-0.12, 0.0, -0.06), (0.0, 0.0, 0.06), fovy=70.0, up=(1, 0, 0), on_gripper=True)
         self.simulation = cell.build()
         self.center = self.simulation.object_pose("scoop")[0][0]
         self.edge = np.array([0.0, y0, z0]) - self.center  # the front edge of the bottom
