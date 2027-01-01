@@ -110,11 +110,7 @@
 ## 阶段 3：可嵌入接口
 
 - [x] 3.1 库代码中的 `exit()` 改为异常（见记录）
-- [ ] 3.2 去除全局状态，支持快速重置
-  - `IOEnvironment`：首次建立 `SPHSystem` 时把当前目录的 `output` 改名为 `output_backup` 并删除旧备份；目录和参数属于整个进程
-  - 日志器：固定写当前目录的 `sphinxsys.log`
-  - TBB 线程数上限：后建的 `SPHSystem` 覆盖先建的设置
-  - SYCL 队列：整个进程一个，可以保留
+- [x] 3.2 去除全局状态，支持快速重置（见记录）
 - [ ] 3.3 多环境合批
 - [ ] 3.4 Python 接口与显存共享
 
@@ -219,3 +215,12 @@
   - 尚未处理：约 40 处 `assert`，以及设备内核中的错误（不能抛异常）。
   - 顺带修复：三个 `.cpp` 使用了模板却没有包含其定义，GPU 构建因此链接失败。
   - 验证：新增 `test_error`（同一进程内出错、捕获、重新建立仿真）。CPU 3D、CPU 2D、Simbody（刚体相关）和 GPU 3D 测试没有新的失败；已知失败与 `master` 相同。分组并行运行 CTest 会打乱同一目录内算例的先后顺序，这类失败按顺序重跑后通过。
+- 2027-01-01：3.2 完成。
+  - 目录：每个 `SPHSystem` 有自己的 `IOEnvironment`（`getIOEnvironment()`）。目录在写文件时才创建；不再移动或删除已有文件，`RestartIO`、`--relax` 和 `reset…Folder()` 也不再清空目录，后者的 `keep_existing` 参数已去掉。同名文件会被覆盖，以前运行留下的其他文件会保留在目录中。重启（`restart_step` 不为 0）时观测数据接在原文件之后，重叠的时间段会出现两次。
+  - 没有系统的对象（如形状）使用最近建立且仍存在的系统的目录。
+  - 日志：可用 `IO::setLogger()` 换成宿主程序的日志器，不再改动 spdlog 的全局设置；默认仍写当前目录的 `sphinxsys.log`。
+  - 线程数：上限随系统释放，同时存在多个系统时取最小值。这是 TBB 的软限制，系统交替时可能短暂多出线程。
+  - 快速重置：`SystemState<ExecutionPolicy>` 的 `save()` 和 `restore()`，恢复后要更新 cell linked list 和 body relation。不包括主程序的计数器、`TimeStepper` 的触发器、回归测试的记录和 Simbody 的状态。数据经过主机内存，3.3 合批时再考虑只在显存内复制。
+  - SYCL 队列仍为整个进程一个。
+  - 验证：`test_system_state_sycl` 中恢复后重跑、重新建立系统、两个系统交替运行，CPU 单线程逐位一致，GPU 在单精度舍入误差内一致；反复建立系统时内存和显存不增长。
+  - 测试：CPU 3D 102 个全部通过；Simbody（刚体相关）10 个全部通过；GPU 19 个中 17 个通过，失败的是 2.7 的两个；CPU 2D 104 个中 101 个通过，失败的 `test_0d_regression_test_sycl` 在合并前的 `master`（914ac4384）上一直失败，`T_shaped_pipe`（新 0/33，旧 1/33）和 `free_stream_around_cylinder`（新旧都是 2/24）偶尔失败。

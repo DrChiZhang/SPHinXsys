@@ -309,6 +309,33 @@ void RigidBodySystem::stepTo(Real time)
     time_ = time;
 }
 //=================================================================================================//
+RigidBodySystem::State RigidBodySystem::getState() const
+{
+    State state;
+    state.time_ = time_;
+    for (const Body &body : bodies_)
+    {
+        state.motions_.push_back(body.state_);
+        state.torques_.push_back(body.torque_);
+        state.forces_.push_back(body.force_);
+    }
+    return state;
+}
+//=================================================================================================//
+void RigidBodySystem::setState(const State &state)
+{
+    if (state.motions_.size() != bodies_.size())
+        throw std::invalid_argument("RigidBodySystem::setState: the number of bodies is different.");
+
+    time_ = state.time_;
+    for (size_t i = 0; i != bodies_.size(); ++i)
+    {
+        bodies_[i].state_ = state.motions_[i];
+        bodies_[i].torque_ = state.torques_[i];
+        bodies_[i].force_ = state.forces_[i];
+    }
+}
+//=================================================================================================//
 std::string RigidBodySystem::getRestartFilePath(UnsignedInt iteration_step)
 {
     IOEnvironment &io_environment = io_environment_ != nullptr ? *io_environment_ : IO::getEnvironment();

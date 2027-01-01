@@ -55,6 +55,7 @@
 #include "sph_solver.h"
 #include "sph_system.hpp"
 #include "sphinxsys_entity.h"
+#include "system_state.h"
 
 #include "tbb/tick_count.h"
 typedef tbb::tick_count TickCount;

@@ -101,6 +101,9 @@ class SPHSystem
     BoundingBoxd getSystemDomainBounds() { return system_bounds_; };
     void setSystemDomainBounds(const BoundingBoxd &domain_bounds) { system_bounds_ = domain_bounds; };
     RigidBodySystem &getRigidBodySystem();
+    /** nullptr if there is none */
+    RigidBodySystem *findRigidBodySystem() { return rigid_body_system_keeper_.getPtr(); };
+    SingleVariables &SystemVariables() { return all_system_variables_; };
 
     template <typename DataType>
     SingleVariable<DataType> *registerSystemVariable(

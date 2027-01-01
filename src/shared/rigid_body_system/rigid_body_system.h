@@ -141,6 +141,19 @@ class RigidBodySystem : public BaseRigidBodySystem
         MotionState state_;
     };
 
+  public:
+    /** The motion, and the forces from particles, of all bodies at a time. */
+    class State
+    {
+        friend class RigidBodySystem;
+        double time_ = 0.0;
+        StdVec<MotionState> motions_;
+        StdVec<Vec3> torques_, forces_;
+    };
+    State getState() const;
+    void setState(const State &state);
+
+  protected:
     struct Kinematics
     {
         Mat3 rotation_;

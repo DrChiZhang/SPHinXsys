@@ -155,6 +155,8 @@ class BaseParticles
     DiscreteVariables evolving_variables_; // particle variables which evolving during simulation
 
   public:
+    DiscreteVariables &AllDiscreteVariables() { return all_discrete_variables_; };
+    SingleVariables &AllSingleVariables() { return all_singular_variables_; };
     DiscreteVariables &VariablesToWrite() { return variables_to_write_; };
     DiscreteVariables &EvolvingVariables() { return evolving_variables_; };
     DiscreteVariables &ParticleAttributesToWrite() { return particle_attributes_to_write_; };
