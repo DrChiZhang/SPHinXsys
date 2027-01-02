@@ -79,7 +79,7 @@ class Recorder:
             "units": {"arm_joint": "rad", "arm_joint_velocity": "rad/s", "arm_joint_torque": "N m",
                       "hand_cmd": "closing_0_open_1_closed", "position": "m", "angle": "rad", "quaternion": "w x y z", "force": "N"},
             "cameras": {name: self._camera(name) for name in simulation.cameras},
-            "sim": {"engine": "mujoco", "granular" if simulation.liquid.is_granular else "liquid": "hyle (SPH)", "scene": scene, "render": "simple",
+            "sim": {"engine": "mujoco", "soft and liquid" if simulation.soft_particles else "soft" if simulation.is_soft else "granular" if simulation.liquid.is_granular else "liquid": "hyle (SPH)", "scene": scene, "render": "simple",
                     "version": f"mujoco {mujoco.__version__}", "particle_spacing_m": simulation.liquid.spacing,
                     "exchange_interval_s": simulation.interval, "mujoco_timestep_s": model.opt.timestep},
             "control": {"rate_hz": rate, "action_space": action_space, "chunk_pred": chunk[0], "chunk_exec": chunk[1], "max_steps": max_steps},
@@ -211,7 +211,8 @@ class Recorder:
                      counts=[len(water) for _, water in states], positions=np.concatenate([water for _, water in states]))
             _write_json(os.path.join(folder, "videos.json"), {
                 "model": self._model_file, "size": self._size, "cameras": self._simulation.cameras, "fps": self._rate,
-                "spacing": self._simulation.liquid.spacing, "color": self._simulation.particle_color, "output": os.path.join(folder, "videos")})
+                "spacing": self._simulation.liquid.spacing, "color": self._simulation.particle_color,
+                "soft_particles": self._simulation.soft_particles, "output": os.path.join(folder, "videos")})
             self._waiting.append(folder)
             self._start_jobs()
         del self._episodes[env]

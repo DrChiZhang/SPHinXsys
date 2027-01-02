@@ -56,6 +56,10 @@ velocities[:, 0, 0] = 0.1
 - `simulation.fluid.names` lists the available data.
 - `scene.set_granular(shape, density, friction_angle)` is a dry granular material such as sand instead of the liquid.
   Its particles are `simulation.granular`, those of a liquid `simulation.fluid`, and `simulation.medium` is either of them.
+- `scene.set_soft(shape, youngs_modulus, density, poisson_ratio, friction, fixed, damping)` is an elastic body with large deformation,
+  which solids can press, grip and lift. Its particles are `simulation.soft`, and `simulation.soft_forces` are its forces on
+  the solids. It can be used together with a liquid, which then also acts on the soft body, but not with a granular material. `damping` (0 to 1, normally 1) removes
+  vibrations with the wavelength of the particles. With small values, they let the body slide on a slope or from a grip.
 - Solids are fixed, move with given velocities (`moving=True`) or are free (`density=...`), i.e. moved by the liquid,
   the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
 - `add_solid(..., moving=True, density=..., max_force=..., max_torque=...)` is a driven solid, e.g. a tool held by a robot:
@@ -95,12 +99,15 @@ for target in joints:
 - Arms are "panda", "fr3" and "ur5e", grippers "panda_hand" and "robotiq_2f85", in any combination. Another one is described by
   `robot.Arm` or `robot.Gripper`: its file, the initial joint positions, and the point between the fingers. An arm needs one
   position actuator for each joint, and a gripper a single actuator.
-- Objects are made of boxes and cylinders, which are used for the liquid and for the contact in MuJoCo.
-- The motion and the forces are exchanged every 10 ms, and every 4 ms with a granular material. If an object is much
+- Objects are made of boxes, cylinders and spheres, which are used for the liquid and for the contact in MuJoCo.
+- The motion and the forces are exchanged every 10 ms, every 4 ms with a granular material and every 2 ms with a soft body. If an object is much
   lighter than the sand in or around it and not held firmly, the simulation can still fail. Then use `cell.build(interval=0.002)`. `simulation.liquid` is the `hyle.Simulation`, and `simulation.data` is a
   list with the `mujoco.MjData` of each environment.
 - `simulation.render(env, camera)` draws the robot and the particles of the liquid.
-- The robot itself is not in contact with the liquid, and the planned path is not checked for collisions.
+- `cell.add_fingers()` lets the fingers touch a soft body. Otherwise, the robot itself is not in contact with the particles.
+- `inverse_kinematics_path()` refuses paths on which the arm touches something. It does not find a way around it, and
+  the gripper and the objects in it are not checked.
+- The fingers of the Robotiq gripper move a few millimeters forward when they close, and so does an object between them.
 - Liquid which falls out of the scene gets faster and faster until the simulation fails. Remove it with `scene.add_outlet()`.
 - `cell.add_camera(name, position, target)` adds a camera to the scene, or with `on_gripper=True` to the gripper.
 
@@ -110,7 +117,7 @@ for target in joints:
 [examples/record_episodes.py](examples/record_episodes.py) is a complete example:
 
 ```
-python examples/record_episodes.py pouring <folder> <session id> 8              # 8 episodes, or scooping
+python examples/record_episodes.py pouring <folder> <session id> 8              # 8 episodes, or scooping, gripping, pressing
 python tools/validate_ire.py <folder>/ire_v1/<session id>                       # checks the files, writes VALIDATION.md
 python tools/ire_views.py sft <folder>/ire_v1/<session id> <new folder>         # for imitation learning
 python tools/ire_views.py icl <folder>/ire_v1/<session id> <new folder>         # as context for a policy
@@ -122,12 +129,13 @@ python tools/ire_views.py icl <folder>/ire_v1/<session id> <new folder>         
   The converted data do not contain them.
 - The images are drawn by other processes after each episode, so that the simulation does not wait for them.
 - The view `sft` has the layout of a LeRobot dataset v2.1. It was not tested with the LeRobot package.
-- Water and sand are drawn as small balls, so the images are not realistic.
+- Water, sand and soft bodies are drawn as small balls, so the images are not realistic.
 
 ## Examples
 
 [examples/robot_pouring.py](examples/robot_pouring.py) lets a robot grasp a cup and pour the water into a bowl.
 [examples/robot_scooping.py](examples/robot_scooping.py) lets a robot take sand from a bin with a scoop and put it into a bowl.
+[examples/robot_soft.py](examples/robot_soft.py) lets a robot put a soft cube on a plate, or press a probe into a soft pad.
 [examples/pouring.py](examples/pouring.py) pours water from a cup into a bowl.
 [examples/stirring.py](examples/stirring.py) stirs water with floating and sunken balls and reads the torque on the rod.
 [examples/filling.py](examples/filling.py) fills cups from a faucet, which is closed when the target is reached.
@@ -152,14 +160,26 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
 
 ## Limits
 
-- One liquid or one granular material, which are weakly compressible. There is no surface tension and no air.
+- One liquid or one granular material in a scene, which are weakly compressible. There is no surface tension and no air.
+- There is one soft body in each environment, without contact with itself. In [validation/soft_body.py](validation/soft_body.py),
+  the force for compressing a cube is 4, 2 and 2% too small with 10, 20 and 32 particles for its height. The force on a sphere pressed
+  into a layer by 7 to 13% of its thickness is 6 to 7, 5 to 6 and 5% smaller than that of an equation for thin layers. If the sphere
+  is pressed in by less than one particle distance, the error is larger. On a slope the cube sticks without creep below the friction angle,
+  and slides with the right acceleration above it, except for an error of 5% just above this angle.
+- In [validation/soft_in_liquid.py](validation/soft_in_liquid.py), soft cubes with 0.3, 0.5 and 0.8 times the density of water float with
+  0.26, 0.46 and 0.74 of their volume in the water with 10 particles for the height, and 0.29, 0.49 and 0.78 with 20. A soft layer
+  on the ground is compressed by the water above it 22, 14 and 11% too much with 10, 16 and 20 particles.
+- If a gripper closes on a soft body under water, a film of water one or two particles thick can be trapped between them. Its
+  particles vibrate, and the forces are then unreliable. Without trapped water, gripping under water works.
+- The simulation of a soft body fails if it is locally compressed by more than about 60%, e.g. by a tool with sharp edges.
+  Tools and fingers must be at least 3 spacings thick.
 - The granular material is a continuum: single grains, lumps and segregation are not computed.
   It sticks to all solids as if they were rough. Do not press it against a wall with a tool driven by given velocities:
   if it can not get out of the way, the simulation fails. Inlets are only for liquids.
 - Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
   Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
 - The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop
-  at other ones, but driven ones do. A solid lying on the ground is not lifted by the buoyancy until the liquid gets below it.
+  at other ones, but driven ones do. A solid or soft body lying on the ground is not lifted by the buoyancy until the liquid gets below it.
 - Joints have no limits and no motors, other than that a driven solid can be connected. Free solids start at rest and are homogeneous, other values can be assigned to
   `velocities`, `masses` and `inertias`.
 - The liquid in a nozzle moves with the given speed against any pressure. Its volume is finite, and removed liquid

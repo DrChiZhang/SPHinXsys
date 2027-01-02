@@ -74,6 +74,22 @@ class Scene:
         self._description.cohesion = cohesion
         self._description.poisson_ratio = poisson_ratio
 
+    def set_soft(self, shape, youngs_modulus, density=1000.0, poisson_ratio=0.45, friction=0.5, fixed=None, max_speed=None,
+                 damping=1.0):
+        """An elastic body with large deformation (Neo-Hookean), e.g. tissue or rubber, one in each environment.
+
+        It has contact with the solids, with static and sliding friction given by the coefficient ``friction``, but not with
+        itself. It must not overlap with them at the beginning. The particles in the shape ``fixed`` do not move.
+        The time steps are given by the speed of sound in the body, which increases with the stiffness (Pa) and
+        when the Poisson ratio approaches 0.5. ``max_speed`` is the largest expected speed of the solids, by default 1.
+        ``damping`` from 0 to 1 is that of the deformation. It is like a viscosity which is proportional to the spacing and to the
+        speed of sound, and has no influence on the forces at rest. With a small one, surfaces vibrate when they slide slowly.
+        Local compressions of more than about 60%, which also sharp edges of tools cause, can make the simulation diverge.
+        It can be used together with a liquid, but not with a granular material."""
+        self._description.set_soft_body(shape, fixed, density, youngs_modulus, poisson_ratio, friction, damping)
+        if max_speed is not None:
+            self._description.max_speed = max_speed
+
     def add_solid(self, name, shape, moving=False, center=None, density=None,
                   max_force=None, max_torque=None):
         """A solid is fixed, moves with given velocities (``moving=True``) or is free (with a ``density``),
@@ -137,7 +153,7 @@ class Scene:
 
 
 class _Body:
-    """The particles of the liquid or of all solids."""
+    """The particles of the liquid, the granular material, the soft body or of all solids."""
 
     def __init__(self, simulation, name):
         self._simulation = simulation
@@ -196,6 +212,9 @@ class Simulation:
         self.is_granular = scene._description.is_granular
         #: The particles of the liquid or of the granular material
         self.medium = _Body(self._simulation, "fluid")
+        #: The particles of the soft body. Its deformation is given by "DeformationGradient".
+        self.soft = _Body(self._simulation, "soft")
+        self._main_body = "fluid" if "fluid" in self._simulation.body_names else "soft"
         self.solids = _Body(self._simulation, "solids")
 
     @property
@@ -306,6 +325,16 @@ class Simulation:
     def torques(self):
         """(environments, solids, 3), as the forces and about the centers, which move with the solids."""
         return self._force_data("AverageTorque")
+
+    @property
+    def soft_forces(self):
+        """(environments, solids, 3), of the soft body on the solids, averaged over the last step"""
+        return self._soft_data("SoftAverageForce")
+
+    @property
+    def soft_torques(self):
+        """(environments, solids, 3), about the moved centers"""
+        return self._soft_data("SoftAverageTorque")
 
     @property
     def contact_forces(self):
@@ -435,13 +464,14 @@ class Simulation:
         return np.array(self._simulation.mechanical_energies())
 
     def maximum_speeds(self):
+        """Of the liquid or granular material, or of the soft body"""
         _wait_for_torch()
-        return np.array(self._simulation.maximum_speeds())
+        return np.array(self._simulation.maximum_speeds(self._main_body))
 
     def average_positions(self):
-        """Of the liquid, in the frame of the environment. Not a number if there is none."""
+        """Of the same material as :meth:`maximum_speeds`, in the frame of the environment. Not a number if there is none."""
         _wait_for_torch()
-        return np.array(self._simulation.average_positions())
+        return np.array(self._simulation.average_positions(self._main_body))
 
     def write_vtp(self, folder):
         """Write the particles of all environments for ParaView, one file for each call and body."""
@@ -455,6 +485,11 @@ class Simulation:
     def _force_data(self, name):
         if not self._has_forces:
             raise Error("the forces are only computed for a scene with forces=True")
+        return self._environment_data(name)
+
+    def _soft_data(self, name):
+        if "soft" not in self._simulation.body_names:
+            raise Error("there is no soft body")
         return self._environment_data(name)
 
     def _contact_data(self, name):

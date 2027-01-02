@@ -64,6 +64,16 @@ struct InletDescription
     Real radius = 0.0, volume = 0.0, speed = 0.0;
 };
 
+/** An elastic body, without a shape there is none. */
+struct SoftBodyDescription
+{
+    SharedPtr<Shape> shape;
+    SharedPtr<Shape> fixed; /**< the particles in it do not move, optional */
+    Real density = 1000.0, youngs_modulus = 0.0, poisson_ratio = 0.45;
+    Real friction = 0.5; /**< coefficient for the contact with solids */
+    Real damping = 1.0;  /**< of the deformation, from 0 to 1 */
+};
+
 /** Everything is given in the frame of one environment. */
 struct SceneDescription
 {
@@ -77,6 +87,7 @@ struct SceneDescription
     Real viscosity = 0.0; /**< dynamic viscosity */
     bool is_granular = false; /**< instead of a liquid, elastic below the yield stress of Drucker and Prager */
     Real friction_angle = 0.0, cohesion = 0.0, poisson_ratio = 0.3;
+    SoftBodyDescription soft_body;
     Vecd gravity = Vecd(0.0, 0.0, -9.81);
     StdVec<SolidDescription> solids;
     StdVec<JointDescription> joints;
@@ -134,8 +145,10 @@ class FluidEnvironments
     void overwriteState(size_t state);
     void restore(const StdVec<UnsignedInt> &environments, size_t state = 0);
 
-    /** Data of the particles. The body is "fluid" or "solids". The particles are sorted during the simulation. */
+    /** Data of the particles. The body is "fluid", "soft" or "solids". The particles are sorted during the simulation. */
     DataDescription particleData(const std::string &body, const std::string &name);
+    /** Those which exist in the scene. */
+    StdVec<std::string> bodyNames() const;
     StdVec<std::string> particleDataNames(const std::string &body);
     /** A copy for each environment with a fixed order of the particles, positions are in the frame of the environment.
      *  With inlets or outlets, it includes those which are not active, whose values are zero except for the position.
@@ -144,6 +157,7 @@ class FluidEnvironments
     /** "Gravity", "Origin", and for the solids "Velocity", "AngularVelocity", "Translation" and "Rotation",
      *  with the forces also "AverageForce" and "AverageTorque" of the last step,
      *  with free solids also "ContactAverageForce" and "ContactAverageTorque",
+     *  with a soft body "SoftAverageForce" and "SoftAverageTorque",
      *  for the drives "DriveAverageForce" and "DriveAverageTorque", and "TargetVelocity" and "TargetAngularVelocity",
      *  and with one value for each joint "JointAverageForce" and "JointAverageTorque".
      *  "InletSpeed" has one value for each inlet. "Mass" and "Inertia" can also be changed, they are zero for solids which are not free. */
@@ -151,8 +165,8 @@ class FluidEnvironments
 
     /** One value for each environment. */
     StdVec<Real> mechanicalEnergies();
-    StdVec<Real> maximumSpeeds();
-    StdVec<Vecd> averagePositions();
+    StdVec<Real> maximumSpeeds(const std::string &body);
+    StdVec<Vecd> averagePositions(const std::string &body);
     StdVec<Real> environmentTimes();
 
     double time() const;

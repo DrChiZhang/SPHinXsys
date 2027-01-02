@@ -1,7 +1,7 @@
-"""Record episodes of a robot pouring water or scooping sand, successful and failed ones, in the format IRE-v1.
+"""Record episodes of the tasks in this folder, successful and failed ones, in the format IRE-v1.
 
 usage: PYTHONPATH=<build folder>/python HYLE_ROBOT_MODELS=<folder of mujoco_menagerie> MUJOCO_GL=egl \\
-       python record_episodes.py <pouring or scooping> <folder for the data> <session id> [number of episodes] [first seed] \\
+       python record_episodes.py <pouring, scooping, gripping or pressing> <folder for the data> <session id> [number of episodes] [first seed] \\
        [arm] [gripper] [environments]
 
 The motion is a script with random parameters, which depend only on the seed of the episode. Each seed is one layout.
@@ -18,11 +18,14 @@ import numpy as np
 import hyle
 from hyle import robot
 from hyle.recording import Recorder, pose
+import gripping_task
 import pouring_task
+import pressing_task
 import scooping_task
 
 RATE = 25  # 1/s
-TASKS = {"pouring": (pouring_task, pouring_task.PouringTask), "scooping": (scooping_task, scooping_task.ScoopingTask)}
+TASKS = {"pouring": (pouring_task, pouring_task.PouringTask), "scooping": (scooping_task, scooping_task.ScoopingTask),
+         "gripping": (gripping_task, gripping_task.GrippingTask), "pressing": (pressing_task, pressing_task.PressingTask)}
 
 
 def plan(task, seeds):
@@ -59,14 +62,15 @@ def run(task, seeds, recorder=None, motion=None):
                 env, f"{task.name}_seed{seed:06d}", "scripted", {"name": task.name, "instruction": task.instruction},
                 {"layout_id": int(seed), "split": "train", "params": {"script": values, "objects": "always at the same places"}},
                 seed=int(seed), group_id="initial_state_0",
-                missing_fields={"outcome.milestones.released": "nothing is released in this task"})
+                missing_fields={} if task.name == "gripping" else {"outcome.milestones.released": "nothing is released in this task"})
     clock, states, failed = time.time(), [task.state()], []
     for k in range(len(targets)):
         position, matrix, closing = targets[k]
         if recorder:
             for env in range(num_envs):
-                raw = np.append(pose(position[env], matrix[env]), closing)
-                recorder.log_step(env, path[k, env], closing, raw, "scripted", states[-1][env], (position[env], matrix[env]))
+                hand = float(np.broadcast_to(closing, num_envs)[env])  # some tasks have the same value for all environments
+                raw = np.append(pose(position[env], matrix[env]), hand)
+                recorder.log_step(env, path[k, env], hand, raw, "scripted", states[-1][env], (position[env], matrix[env]))
         simulation.set_joint_targets(path[k])
         simulation.set_gripper(closing)
         try:

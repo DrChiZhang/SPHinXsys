@@ -55,6 +55,8 @@
 #include "environment_control.h"
 #include "environment_force.h"
 #include "environment_reduce.h"
+#include "environment_soft_body.h"
+#include "environment_soft_contact.h"
 #include "environment_state.h"
 #include "parameterization.h"
 #include "particle_method_container.h"

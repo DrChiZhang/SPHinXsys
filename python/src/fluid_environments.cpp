@@ -98,22 +98,24 @@ class SolidsShape : public Shape
     };
 };
 //=================================================================================================//
-/** The liquid fills its shape without the parts occupied by solids and by the nozzles of inlets. Can be empty. */
+/** The liquid fills its shape without the parts occupied by solids, the soft body and the nozzles of inlets. Can be empty. */
 class LiquidShape : public Shape
 {
-    SharedPtr<Shape> shape_;
+    SharedPtr<Shape> shape_, soft_shape_;
     SolidsShape &solids_;
     const EnvironmentInlets &inlets_;
     BoundingBoxd scene_bounds_;
 
   public:
-    LiquidShape(SharedPtr<Shape> shape, SolidsShape &solids, const EnvironmentInlets &inlets, const BoundingBoxd &scene_bounds)
-        : Shape("Fluid"), shape_(shape), solids_(solids), inlets_(inlets), scene_bounds_(scene_bounds) {};
+    LiquidShape(SharedPtr<Shape> shape, SharedPtr<Shape> soft_shape, SolidsShape &solids, const EnvironmentInlets &inlets,
+                const BoundingBoxd &scene_bounds)
+        : Shape("Fluid"), shape_(shape), soft_shape_(soft_shape), solids_(solids), inlets_(inlets), scene_bounds_(scene_bounds) {};
     virtual ~LiquidShape() {};
 
     virtual bool checkContain(const Vecd &probe_point, bool BOUNDARY_INCLUDED = true) override
     {
-        return shape_ && shape_->checkContain(probe_point) && !solids_.checkContain(probe_point) && !inlets_.isInNozzle(probe_point);
+        return shape_ && shape_->checkContain(probe_point) && !solids_.checkContain(probe_point) &&
+               !(soft_shape_ && soft_shape_->checkContain(probe_point)) && !inlets_.isInNozzle(probe_point);
     };
     virtual Vecd findClosestPoint(const Vecd &probe_point) override
     {
@@ -131,7 +133,16 @@ const SceneDescription &checkScene(const SceneDescription &scene)
         if (!condition)
             throw SPHError(__FILE__, __LINE__) << message;
     };
-    require(scene.fluid != nullptr || !scene.inlets.empty(), "the scene has no fluid");
+    require(scene.fluid != nullptr || !scene.inlets.empty() || scene.soft_body.shape != nullptr,
+            "the scene has no fluid, granular material or soft body");
+    if (const SoftBodyDescription &soft = scene.soft_body; soft.shape != nullptr)
+    {
+        require(!scene.is_granular, "a soft body together with a granular material is not supported yet");
+        require(soft.density > 0.0 && soft.youngs_modulus > 0.0, "the density and Young's modulus of the soft body have to be positive");
+        require(soft.poisson_ratio >= 0.0 && soft.poisson_ratio < 0.5, "the Poisson ratio has to be between 0 and 0.5");
+        require(soft.friction >= 0.0, "the friction must not be negative");
+        require(soft.damping >= 0.0 && soft.damping <= 1.0, "the damping has to be between 0 and 1");
+    }
     require(!scene.solids.empty(), "the scene has no solid");
     require(scene.density > 0.0 && scene.max_speed > 0.0, "the density and the maximum speed have to be positive");
     require(scene.viscosity >= 0.0, "the viscosity must not be negative");
@@ -360,6 +371,8 @@ class MaterialDynamics
     virtual StdVec<std::string> defineForces(Contact<> &solids_contact) = 0;
     virtual void acousticForces(Real dt) = 0;
     virtual void advectionForces() {};
+    /** Of the soft body, in addition to the solids. */
+    virtual void addContact(Contact<> &soft_contact) = 0;
 };
 //=================================================================================================//
 class LiquidDynamics : public MaterialDynamics
@@ -381,6 +394,14 @@ class LiquidDynamics : public MaterialDynamics
     {
         if (is_viscous)
             viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(inner, contact);
+    };
+    virtual void addContact(Contact<> &soft_contact) override
+    {
+        first_half_.addPostContactInteraction<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>(soft_contact);
+        second_half_.addPostContactInteraction<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>(soft_contact);
+        indicator_.addPostContactInteraction(soft_contact);
+        if (viscous_force_)
+            viscous_force_->addPostContactInteraction<Wall, Viscosity, NoKernelCorrectionCK>(soft_contact);
     };
     virtual void beforeAcousticSteps() override
     {
@@ -417,6 +438,10 @@ class GranularDynamics : public MaterialDynamics
   public:
     GranularDynamics(Inner<> &inner, Contact<> &contact)
         : first_half_(inner, contact), second_half_(inner, contact), stress_diffusion_(inner) {};
+    virtual void addContact(Contact<> &soft_contact) override
+    {
+        throw SPHError(__FILE__, __LINE__) << "there is no contact of a granular material with a soft body";
+    };
     virtual void firstHalf(Real dt) override
     {
         stress_diffusion_.exec();
@@ -430,7 +455,191 @@ class GranularDynamics : public MaterialDynamics
     };
     virtual void acousticForces(Real dt) override { force_on_solids_->exec(dt); };
 };
+//=================================================================================================//
+/** An elastic body with large deformation, in total Lagrangian formulation. */
+class SoftBodyDynamics
+{
+    using Material = NeoHookeanSolid;
+    static constexpr Real acoustic_cfl_ = 0.5;
+    static constexpr size_t steps_between_corrections_ = 20; /**< of the deformation gradient */
+    size_t steps_ = 0;
+
+    SolidBody &withParticles(SolidBody &body, Environments &environments, const EnvironmentTiling &tiling,
+                             SolidsShape &solids_shape, const SoftBodyDescription &description)
+    {
+        body.defineMatterMaterial<Material>(description.density, description.youngs_modulus, description.poisson_ratio);
+        body.generateParticles<BaseParticles, Lattice>();
+        BaseParticles &particles = body.getBaseParticles();
+        if (particles.TotalRealParticles() == 0)
+            throw SPHError(__FILE__, __LINE__) << "there is no particle in the soft body, the shape may be smaller than the spacing";
+        environments.addBody(body);
+        StateDynamics<ParallelPolicy, NormalFromBodyShapeCK>(body).exec();
+
+        dv_is_fixed_ = particles.registerDiscreteVariable<UnsignedInt>("Fixed", particles.ParticlesBound());
+        particles.addEvolvingVariable<UnsignedInt>("Fixed");
+        UnsignedInt *environment_id = environments.dvEnvironmentID(particles)->Data();
+        Vecd *pos = particles.getVariableByName<Vecd>("Position")->Data();
+        for (UnsignedInt i = 0; i != particles.TotalRealParticles(); ++i)
+        {
+            const Vecd position = tiling.LocalPosition(pos[i], environment_id[i]);
+            if (solids_shape.checkContain(position))
+                throw SPHError(__FILE__, __LINE__) << "the soft body overlaps with a solid at (" << position.transpose() << ")";
+            dv_is_fixed_->Data()[i] = description.fixed && description.fixed->checkContain(position) ? 1 : 0;
+            is_any_fixed_ = is_any_fixed_ || dv_is_fixed_->Data()[i] != 0;
+        }
+        return body;
+    };
+
+  public:
+    DiscreteVariable<UnsignedInt> *dv_is_fixed_ = nullptr;
+    bool is_any_fixed_ = false;
+    Real friction_;
+    SolidBody body_;
+    Inner<> inner_;
+    InteractionDynamicsCK<Policy, LinearCorrectionMatrix<Inner<WithUpdate>>> correction_matrix_;
+    InteractionDynamicsCK<Policy, solid_dynamics::StructureIntegration1stHalf<Inner<OneLevel, Material, NoKernelCorrectionCK>>> first_half_;
+    InteractionDynamicsCK<Policy, solid_dynamics::StructureIntegration2ndHalf<Inner<OneLevel>>> second_half_;
+    EnvironmentDisplacementCK<Policy> displacement_;
+    InteractionDynamicsCK<Policy, EnvironmentDeformationCK<Inner<>>> deformation_;
+    StateDynamics<Policy, EnvironmentGravityForceCK> gravity_;
+    UpdateCellLinkedList<Policy, RealBody> cells_;
+    StateDynamics<Policy, solid_dynamics::UpdateElasticNormalDirectionCK> normal_;
+    ReduceDynamicsCK<Policy, solid_dynamics::AcousticTimeStepCK> acoustic_dt_;
+    EnvironmentReduceCK<Policy, MaximumNorm<Vecd>> maximum_speeds_;
+    EnvironmentReduceCK<Policy, QuantityAverage<Vecd>> average_positions_;
+    UniquePtr<EnvironmentSoftContactCK<Policy>> contact_;
+
+    SoftBodyDynamics(SPHSystem &system, Environments &environments, const EnvironmentTiling &tiling,
+                     SolidsShape &solids_shape, const SoftBodyDescription &description, const Vecd &gravity)
+        : friction_(description.friction),
+          body_(system, makeShared<EnvironmentShape>(tiling, *description.shape), "Soft"),
+          inner_(withParticles(body_, environments, tiling, solids_shape, description), ConfigType::Lagrangian),
+          correction_matrix_(inner_), first_half_(inner_, description.damping), second_half_(inner_),
+          displacement_(body_, environments), deformation_(inner_), gravity_(body_, environments, gravity), cells_(body_), normal_(body_), acoustic_dt_(body_, acoustic_cfl_),
+          maximum_speeds_(environments, body_, "Velocity"), average_positions_(environments, body_, "Position")
+    {
+        // the neighbors and the correction are those of the initial configuration
+        cells_.exec();
+        UpdateRelation<Policy, Inner<>>(inner_).exec();
+        correction_matrix_.exec();
+    };
+
+    /** The surface which the liquid touches, before its neighbors are searched. */
+    void updateSurface()
+    {
+        cells_.exec();
+        normal_.exec();
+    };
+
+    Real Density() { return DynamicCast<Material>(this, body_.getMatterMaterial()).ReferenceDensity(); };
+    Real SoundSpeed() { return DynamicCast<Material>(this, body_.getMatterMaterial()).ReferenceSoundSpeed(); };
+    Real ReferenceTimeStep() { return acoustic_cfl_ * body_.getSPHAdaptation().MinimumSmoothingLength() / SoundSpeed(); };
+
+    void defineContact(EnvironmentMotionCK<Policy> &motion, const StdVec<Shape *> &shapes, bool is_added)
+    {
+        contact_ = makeUnique<EnvironmentSoftContactCK<Policy>>(body_, motion, shapes, friction_, is_added);
+    };
+
+    /** So that a simulation after a reset is the same as before. */
+    void startSteps() { steps_ = 0; };
+
+    void firstHalf(Real dt)
+    {
+        displacement_.addHalfStep(dt);
+        first_half_.exec(dt);
+        if (!is_any_fixed_)
+            return;
+        UnsignedInt *is_fixed = dv_is_fixed_->DelegatedData(Policy{});
+        Vecd *vel = body_.getBaseParticles().getVariableByName<Vecd>("Velocity")->DelegatedData(Policy{});
+        generic_for(Policy{}, IndexRange(0, body_.getBaseParticles().TotalRealParticles()), [=](size_t i)
+                    {
+                        if (is_fixed[i] != 0)
+                            vel[i] = Vecd::Zero(); });
+    };
+
+    void secondHalf(Real dt)
+    {
+        second_half_.exec(dt);
+        displacement_.finishStep(dt);
+        if (++steps_ % steps_between_corrections_ == 0)
+        {
+            displacement_.mergeIncrement();
+            deformation_.exec();
+        }
+    };
+};
 } // namespace
+//=================================================================================================//
+/** The contact of the liquid with the soft body, in both directions. */
+class LiquidSoftCoupling
+{
+    SolidBody &soft_;
+    Contact<> contact_of_liquid_, contact_of_soft_;
+    UpdateRelation<Policy, Contact<>> update_contact_of_liquid_, update_contact_of_soft_;
+    UniquePtr<InteractionDynamicsCK<Policy, FSI::PressureForceOnStructure<fluid_dynamics::AcousticStep2ndHalf<
+                                                Contact<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>>>>>
+        pressure_force_;
+    UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
+        viscous_force_;
+    DiscreteVariable<Vecd> *dv_vel_, *dv_vel_ave_, *dv_acc_ave_, *dv_previous_vel_;
+
+    DiscreteVariable<Vecd> *registerVariable(const std::string &name)
+    {
+        BaseParticles &particles = soft_.getBaseParticles();
+        DiscreteVariable<Vecd> *variable = particles.registerStateVariable<Vecd>(name, Vecd(Vecd::Zero()));
+        particles.addEvolvingVariable<Vecd>(name);
+        return variable;
+    };
+
+  public:
+    LiquidSoftCoupling(FluidBody &liquid, SolidBody &soft, bool is_viscous)
+        : soft_(soft), contact_of_liquid_(liquid, soft), contact_of_soft_(soft, liquid),
+          update_contact_of_liquid_(contact_of_liquid_), update_contact_of_soft_(contact_of_soft_),
+          dv_vel_(soft.getBaseParticles().getVariableByName<Vecd>("Velocity")),
+          dv_vel_ave_(registerVariable("AverageVelocity")), dv_acc_ave_(registerVariable("AverageAcceleration")),
+          dv_previous_vel_(registerVariable("PreviousVelocity"))
+    {
+        pressure_force_ = makeUnique<typename decltype(pressure_force_)::element_type>(contact_of_soft_);
+        if (is_viscous)
+            viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(contact_of_soft_);
+    };
+
+    Contact<> &contactOfLiquid() { return contact_of_liquid_; };
+
+    void updateConfiguration()
+    {
+        update_contact_of_liquid_.exec();
+        update_contact_of_soft_.exec();
+    };
+
+    /** For the liquid, the soft body is a wall moving with its current velocity. */
+    void updateVelocity()
+    {
+        Vecd *vel = dv_vel_->DelegatedData(Policy{});
+        Vecd *vel_ave = dv_vel_ave_->DelegatedData(Policy{});
+        generic_for(Policy{}, IndexRange(0, soft_.getBaseParticles().TotalRealParticles()), [=](size_t i)
+                    { vel_ave[i] = vel[i]; });
+    };
+
+    /** The acceleration is the mean one in the last advection step, without the noise of the acoustic steps. */
+    void updateAcceleration(Real advection_dt)
+    {
+        Vecd *vel = dv_vel_->DelegatedData(Policy{});
+        Vecd *previous = dv_previous_vel_->DelegatedData(Policy{});
+        Vecd *acc_ave = dv_acc_ave_->DelegatedData(Policy{});
+        generic_for(Policy{}, IndexRange(0, soft_.getBaseParticles().TotalRealParticles()), [=](size_t i)
+                    {
+                        acc_ave[i] = (vel[i] - previous[i]) / advection_dt;
+                        previous[i] = vel[i]; });
+    };
+
+    void acousticForce(Real dt) { pressure_force_->exec(dt); };
+    void advectionForce()
+    {
+        if (viscous_force_)
+            viscous_force_->exec();
+    };
+};
 //=================================================================================================//
 class FluidEnvironments::Implementation
 {
@@ -441,27 +650,49 @@ class FluidEnvironments::Implementation
     SPHSystem system_;
     SolidsShape solids_shape_;
     EnvironmentInlets inlets_;
-    LiquidShape liquid_shape_;
-    FluidBody fluid_;
     SolidBody solids_;
     Environments environments_;
-    Inner<> inner_;
-    Contact<> contact_;
-    UpdateCellLinkedList<Policy, RealBody> fluid_cells_, solid_cells_;
-    UpdateRelation<Policy, Inner<>, Contact<>> update_relation_;
-    ParticleSortCK<Policy> sort_;
-    StateDynamics<Policy, EnvironmentGravityForceCK> gravity_;
-    StateDynamics<Policy, fluid_dynamics::AdvectionStepSetup> setup_;
-    StateDynamics<Policy, fluid_dynamics::UpdateParticlePosition> update_position_;
-    UniquePtr<MaterialDynamics> dynamics_;
-    InteractionDynamicsCK<Policy, fluid_dynamics::CompressionSummation<Inner<>, Contact<>>> summation_;
-    StateDynamics<Policy, fluid_dynamics::DensityRegularization<SPHBody, WeaklyCompressibleFluid, FreeSurface>> regularization_;
-    ReduceDynamicsCK<Policy, fluid_dynamics::AdvectionTimeStepCK> advection_dt_;
-    ReduceDynamicsCK<Policy, fluid_dynamics::AcousticTimeStepCK<WeaklyCompressibleFluid>> acoustic_dt_;
-    EnvironmentReduceCK<Policy, EnvironmentMechanicalEnergyCK> energies_;
-    EnvironmentReduceCK<Policy, MaximumNorm<Vecd>> maximum_speeds_;
-    EnvironmentReduceCK<Policy, QuantityAverage<Vecd>> average_positions_;
+    UpdateCellLinkedList<Policy, RealBody> solid_cells_;
     EnvironmentMotionCK<Policy> motion_;
+    struct Medium /**< the liquid or the granular material */
+    {
+        LiquidShape shape_;
+        FluidBody fluid_;
+        Inner<> inner_;
+        Contact<> contact_;
+        UpdateCellLinkedList<Policy, RealBody> fluid_cells_;
+        UpdateRelation<Policy, Inner<>, Contact<>> update_relation_;
+        ParticleSortCK<Policy> sort_;
+        StateDynamics<Policy, EnvironmentGravityForceCK> gravity_;
+        StateDynamics<Policy, fluid_dynamics::AdvectionStepSetup> setup_;
+        StateDynamics<Policy, fluid_dynamics::UpdateParticlePosition> update_position_;
+        UniquePtr<MaterialDynamics> dynamics_;
+        InteractionDynamicsCK<Policy, fluid_dynamics::CompressionSummation<Inner<>, Contact<>>> summation_;
+        StateDynamics<Policy, fluid_dynamics::DensityRegularization<SPHBody, WeaklyCompressibleFluid, FreeSurface>> regularization_;
+        ReduceDynamicsCK<Policy, fluid_dynamics::AdvectionTimeStepCK> advection_dt_;
+        ReduceDynamicsCK<Policy, fluid_dynamics::AcousticTimeStepCK<WeaklyCompressibleFluid>> acoustic_dt_;
+        EnvironmentReduceCK<Policy, EnvironmentMechanicalEnergyCK> energies_;
+        EnvironmentReduceCK<Policy, MaximumNorm<Vecd>> maximum_speeds_;
+        EnvironmentReduceCK<Policy, QuantityAverage<Vecd>> average_positions_;
+
+        explicit Medium(Implementation &owner)
+            : shape_(owner.scene_.fluid, owner.scene_.soft_body.shape, owner.solids_shape_, owner.inlets_, owner.scene_.bounds),
+              fluid_(owner.system_, makeShared<EnvironmentShape>(owner.tiling_, shape_)),
+              inner_(owner.withMaterial(fluid_)), contact_(fluid_, owner.solids_),
+              fluid_cells_(fluid_), update_relation_(inner_, contact_), sort_(fluid_),
+              gravity_(fluid_, owner.environments_, owner.scene_.gravity), setup_(fluid_), update_position_(fluid_),
+              dynamics_(owner.createDynamics(inner_, contact_)), summation_(inner_, contact_), regularization_(fluid_),
+              advection_dt_(fluid_, owner.ReferenceSpeed(fluid_)), acoustic_dt_(fluid_, owner.AcousticCFL()),
+              energies_(owner.environments_, fluid_, owner.environments_),
+              maximum_speeds_(owner.environments_, fluid_, "Velocity"),
+              average_positions_(owner.environments_, fluid_, "Position") {};
+
+        /** All of it has been removed. */
+        bool isEmpty() { return fluid_.getBaseParticles().TotalRealParticles() == 0; };
+    };
+    UniquePtr<Medium> medium_;
+    UniquePtr<SoftBodyDynamics> soft_;
+    UniquePtr<LiquidSoftCoupling> liquid_soft_;
     struct Forces /**< of the material on the solids */
     {
         Contact<> contact_;
@@ -486,7 +717,7 @@ class FluidEnvironments::Implementation
         DataContainerUniquePtrAssemble<DiscreteVariable> ordered_ptrs_;
         DiscreteVariables ordered_;
     };
-    BodyData fluid_data_, solids_data_;
+    BodyData fluid_data_, solids_data_, soft_data_;
     StdVec<UniquePtr<EnvironmentState<Policy>>> states_;
 
     bool is_any_moving_ = false, is_changed_ = false;
@@ -538,17 +769,17 @@ class FluidEnvironments::Implementation
             scene_.poisson_ratio, scene_.friction_angle, scene_.cohesion);
     };
 
-    UniquePtr<MaterialDynamics> createDynamics()
+    UniquePtr<MaterialDynamics> createDynamics(Inner<> &inner, Contact<> &contact)
     {
         if (scene_.is_granular)
-            return makeUnique<GranularDynamics>(inner_, contact_);
-        return makeUnique<LiquidDynamics>(inner_, contact_, scene_.viscosity > 0.0);
+            return makeUnique<GranularDynamics>(inner, contact);
+        return makeUnique<LiquidDynamics>(inner, contact, scene_.viscosity > 0.0);
     };
 
     /** That of a granular material at rest, which increases with the depth below the surface of the initial shape. */
     void setInitialStress()
     {
-        BaseParticles &particles = fluid_.getBaseParticles();
+        BaseParticles &particles = medium_->fluid_.getBaseParticles();
         Vecd *pos = particles.getVariableByName<Vecd>("Position")->Data();
         Mat3d *stress = particles.getVariableByName<Mat3d>("StressTensor3D")->Data();
         UnsignedInt *environment_id = environments_.dvEnvironmentID(particles)->Data();
@@ -563,7 +794,7 @@ class FluidEnvironments::Implementation
         {
             const Vecd position = pos[i] - tiling_.Offset(environment_id[i]);
             Real depth = interval;
-            while (liquid_shape_.checkContain(position - depth * direction))
+            while (medium_->shape_.checkContain(position - depth * direction))
                 depth += interval;
             stress[i] = -scene_.density * gravity * (depth - Real(0.5) * interval) * ratio;
         }
@@ -574,24 +805,23 @@ class FluidEnvironments::Implementation
           tiling_(scene.bounds, scene.environments, scene.spacing, scene.gap),
           system_(tiling_.SystemBounds(), scene.spacing),
           solids_shape_(scene.solids), inlets_(getInlets(scene), scene.spacing),
-          liquid_shape_(scene.fluid, solids_shape_, inlets_, scene.bounds),
-          fluid_(system_, makeShared<EnvironmentShape>(tiling_, liquid_shape_)),
           solids_(system_, makeShared<EnvironmentShape>(tiling_, solids_shape_)),
-          environments_(system_, tiling_),
-          inner_(withMaterial(fluid_)),
-          contact_(fluid_, withNormal(solids_)),
-          fluid_cells_(fluid_), solid_cells_(solids_), update_relation_(inner_, contact_), sort_(fluid_),
-          gravity_(fluid_, environments_, scene.gravity), setup_(fluid_), update_position_(fluid_),
-          dynamics_(createDynamics()), summation_(inner_, contact_),
-          regularization_(fluid_),
-          advection_dt_(fluid_, ReferenceSpeed()), acoustic_dt_(fluid_, AcousticCFL()),
-          energies_(environments_, fluid_, environments_), maximum_speeds_(environments_, fluid_, "Velocity"),
-          average_positions_(environments_, fluid_, "Position"),
+          environments_(system_, tiling_), solid_cells_(withNormal(solids_)),
           motion_(environments_, solids_, Centers(), [&](const Vecd &position)
                   { return solids_shape_.findSolid(position); })
     {
+        if (scene_.fluid || !scene_.inlets.empty())
+            medium_ = makeUnique<Medium>(*this);
         if (scene_.is_granular)
             setInitialStress();
+        if (scene_.soft_body.shape)
+            soft_ = makeUnique<SoftBodyDynamics>(system_, environments_, tiling_, solids_shape_, scene_.soft_body, scene_.gravity);
+        if (medium_ && soft_)
+        {
+            liquid_soft_ = makeUnique<LiquidSoftCoupling>(medium_->fluid_, soft_->body_, scene_.viscosity > 0.0);
+            medium_->dynamics_->addContact(liquid_soft_->contactOfLiquid());
+            medium_->summation_.addPostContactInteraction(liquid_soft_->contactOfLiquid());
+        }
         bool is_any_free = false;
         for (size_t n = 0; n != scene_.solids.size(); ++n)
         {
@@ -604,27 +834,38 @@ class FluidEnvironments::Implementation
             }
         }
         setupJoints();
-        if (scene_.has_forces)
-            forces_ = makeUnique<Forces>(solids_, fluid_, motion_, *dynamics_);
+        if (scene_.has_forces && medium_)
+            forces_ = makeUnique<Forces>(solids_, medium_->fluid_, motion_, *medium_->dynamics_);
+        if (soft_)
+        {
+            StdVec<Shape *> shapes;
+            for (const SolidDescription &solid : scene_.solids)
+                shapes.push_back(solid.shape.get());
+            soft_->defineContact(motion_, shapes, forces_ != nullptr);
+        }
         if (is_any_free)
         {
-            contact_force_ = makeUnique<EnvironmentContactCK<Policy>>(motion_, scene_.density, sound_speed_, scene_.friction);
+            contact_force_ = makeUnique<EnvironmentContactCK<Policy>>(
+                motion_, medium_ ? scene_.density : soft_->Density(), medium_ ? sound_speed_ : soft_->SoundSpeed(), scene_.friction);
             total_contact_force_ = makeUnique<EnvironmentForceCK<Policy>>(
                 motion_, StdVec<std::string>{"ContactForce"}, "Contact", true);
         }
         for (const SolidDescription &solid : scene_.solids)
             is_any_moving_ = is_any_moving_ || solid.is_moving || solid.density > 0.0;
-        setupBodyData(fluid_data_, fluid_);
+        if (medium_)
+            setupBodyData(fluid_data_, medium_->fluid_);
+        if (soft_)
+            setupBodyData(soft_data_, soft_->body_);
         setupBodyData(solids_data_, solids_);
-        if (!scene_.inlets.empty() || !scene_.outlets.empty())
+        if (medium_ && (!scene_.inlets.empty() || !scene_.outlets.empty()))
         {
             flow_ = makeUnique<EnvironmentFlowCK<Policy>>(
-                environments_, fluid_, inlets_, scene_.outlets, scene_.bounds, sound_speed_);
+                environments_, medium_->fluid_, inlets_, scene_.outlets, scene_.bounds, sound_speed_);
             flow_->partition();
             flow_->guideVelocity();
         }
-        reference_acoustic_dt_ = AcousticCFL() * fluid_.getSPHAdaptation().MinimumSmoothingLength() / sound_speed_;
-        gravity_.exec();
+        reference_acoustic_dt_ = AcousticCFL() * solids_.getSPHAdaptation().MinimumSmoothingLength() / sound_speed_;
+        setGravity();
         solid_cells_.exec();
         update();
         saveState();
@@ -633,9 +874,17 @@ class FluidEnvironments::Implementation
     /** Smaller for a granular material, in which waves are faster because of the shear stiffness. */
     Real AcousticCFL() const { return scene_.is_granular ? Real(0.4) : Real(0.6); };
 
-    Real ReferenceSpeed()
+    void setGravity()
     {
-        Real viscous_speed = scene_.viscosity / scene_.density / fluid_.getSPHAdaptation().MinimumSmoothingLength();
+        if (medium_)
+            medium_->gravity_.exec();
+        if (soft_)
+            soft_->gravity_.exec();
+    };
+
+    Real ReferenceSpeed(FluidBody &fluid)
+    {
+        Real viscous_speed = scene_.viscosity / scene_.density / fluid.getSPHAdaptation().MinimumSmoothingLength();
         return SMAX(scene_.max_speed, viscous_speed);
     };
 
@@ -688,19 +937,29 @@ class FluidEnvironments::Implementation
 
     BodyData &getBodyData(const std::string &body)
     {
-        if (body == "fluid")
+        if (body == "fluid" && medium_)
             return fluid_data_;
+        if (body == "soft" && soft_)
+            return soft_data_;
         if (body == "solids")
             return solids_data_;
-        throw SPHError(__FILE__, __LINE__) << "there is no body '" << body << "', but 'fluid' and 'solids'";
+        throw SPHError(__FILE__, __LINE__) << "there is no body '" << body << "' in this scene";
     };
 
     void update()
     {
-        if (is_any_moving_)
+        if (is_any_moving_ && (medium_ || contact_force_))
             solid_cells_.exec();
-        fluid_cells_.exec();
-        update_relation_.exec();
+        if (medium_)
+        {
+            medium_->fluid_cells_.exec();
+            medium_->update_relation_.exec();
+        }
+        if (liquid_soft_)
+        {
+            soft_->updateSurface();
+            liquid_soft_->updateConfiguration();
+        }
         if (forces_)
             forces_->update_relation_.exec();
         if (contact_force_)
@@ -708,16 +967,24 @@ class FluidEnvironments::Implementation
         is_changed_ = false;
     };
 
-    /** All liquid has been removed. */
-    bool isEmpty() { return fluid_.getBaseParticles().TotalRealParticles() == 0; };
+    StdVec<Real> maximumSpeeds(const std::string &body)
+    {
+        getBodyData(body); // it exists
+        StdVec<Real> speeds;
+        for (auto &speed : body == "soft" ? soft_->maximum_speeds_.exec() : medium_->maximum_speeds_.exec())
+            speeds.push_back(speed.first);
+        return speeds;
+    };
 
     void checkDivergence()
     {
         StdVec<UnsignedInt> diverged;
-        StdVec<Indexed<Real>> speeds = maximum_speeds_.exec();
+        StdVec<Real> speeds = medium_ ? maximumSpeeds("fluid") : StdVec<Real>(environments_.NumberOfEnvironments(), 0.0);
+        StdVec<Real> soft_speeds = soft_ ? maximumSpeeds("soft") : StdVec<Real>(speeds.size(), 0.0);
         for (UnsignedInt k = 0; k != speeds.size(); ++k)
         {
-            if (!(speeds[k].first <= sound_speed_)) // also if it is not a number
+            // also if it is not a number
+            if (!(speeds[k] <= sound_speed_) || !(soft_speeds[k] <= (soft_ ? soft_->SoundSpeed() : Real(1))))
                 diverged.push_back(k);
         }
         if (!diverged.empty())
@@ -736,6 +1003,37 @@ class FluidEnvironments::Implementation
         return is_last ? interval : interval / parts;
     };
 
+    Real AdvectionLimit()
+    {
+        Real limit = MaxReal;
+        if (medium_)
+            limit = medium_->isEmpty() ? reference_acoustic_dt_ : medium_->advection_dt_.exec();
+        else if (contact_force_) // the particles of its lists may move by a part of the spacing
+            limit = Real(0.15) * scene_.spacing / scene_.max_speed;
+        return limit;
+    };
+
+    Real AcousticLimit()
+    {
+        Real limit = MaxReal;
+        if (medium_)
+            limit = checkLimit(medium_->isEmpty() ? reference_acoustic_dt_ : medium_->acoustic_dt_.exec(), reference_acoustic_dt_);
+        if (soft_)
+            limit = SMIN(limit, checkLimit(soft_->acoustic_dt_.exec(), soft_->ReferenceTimeStep()));
+        return limit;
+    };
+
+    Real checkLimit(Real limit, Real reference)
+    {
+        if (!(limit > Real(0.05) * reference))
+        {
+            checkDivergence();
+            throw SPHError(__FILE__, __LINE__) << "the time step " << limit << " is too small, compared to "
+                                               << reference << " for a material at rest";
+        }
+        return limit;
+    };
+
     void step(double duration)
     {
         if (!(duration > 0.0) || !std::isfinite(duration))
@@ -744,50 +1042,66 @@ class FluidEnvironments::Implementation
         }
         if (is_changed_)
             update();
-        gravity_.exec();
+        setGravity();
         if (flow_)
             flow_->guideVelocity(); // the speed may have been changed
         if (forces_)
             forces_->total_->startAverage();
         if (total_contact_force_)
             total_contact_force_->startAverage();
+        if (soft_)
+        {
+            soft_->startSteps();
+            soft_->contact_->startAverage();
+        }
         motion_.startAverage();
 
         bool is_last = false;
         for (double remaining = duration; !is_last;)
         {
-            summation_.exec();
-            regularization_.exec();
-            setup_.exec();
-            double advection_dt = divide(remaining, isEmpty() ? reference_acoustic_dt_ : advection_dt_.exec(), is_last);
+            if (medium_)
+            {
+                medium_->summation_.exec();
+                medium_->regularization_.exec();
+                medium_->setup_.exec();
+            }
+            double advection_dt = divide(remaining, AdvectionLimit(), is_last);
             remaining -= advection_dt;
-            dynamics_->beforeAcousticSteps();
+            if (medium_)
+                medium_->dynamics_->beforeAcousticSteps();
             if (forces_)
-                dynamics_->advectionForces();
+                medium_->dynamics_->advectionForces();
+            if (liquid_soft_)
+                liquid_soft_->advectionForce();
 
             bool is_last_acoustic = false;
             for (double relaxation = advection_dt; !is_last_acoustic;)
             {
-                Real limit = isEmpty() ? reference_acoustic_dt_ : acoustic_dt_.exec();
-                if (!(limit > Real(0.05) * reference_acoustic_dt_))
-                {
-                    checkDivergence();
-                    throw SPHError(__FILE__, __LINE__) << "the time step " << limit << " is too small, compared to "
-                                                       << reference_acoustic_dt_ << " for a liquid at rest";
-                }
-                double dt = divide(relaxation, limit, is_last_acoustic);
+                double dt = divide(relaxation, AcousticLimit(), is_last_acoustic);
                 relaxation -= dt;
-                dynamics_->firstHalf(Real(dt));
+                if (medium_)
+                    medium_->dynamics_->firstHalf(Real(dt));
+                if (soft_)
+                    soft_->firstHalf(Real(dt));
+                if (liquid_soft_)
+                    liquid_soft_->updateVelocity();
                 if (flow_)
                     flow_->guideVelocity();
                 if (is_any_moving_)
                     motion_.exec(Real(dt));
-                dynamics_->secondHalf(Real(dt));
+                if (medium_)
+                    medium_->dynamics_->secondHalf(Real(dt));
+                if (soft_)
+                    soft_->secondHalf(Real(dt));
                 if (forces_)
                 {
-                    dynamics_->acousticForces(Real(dt));
+                    medium_->dynamics_->acousticForces(Real(dt));
                     forces_->total_->exec(Real(dt));
                 }
+                if (liquid_soft_)
+                    liquid_soft_->acousticForce(Real(dt));
+                if (soft_)
+                    soft_->contact_->exec(Real(dt));
                 if (contact_force_)
                 {
                     contact_force_->exec(Real(dt));
@@ -796,13 +1110,18 @@ class FluidEnvironments::Implementation
                 time_ += dt;
                 ++acoustic_steps_;
             }
-            update_position_.exec();
+            if (liquid_soft_)
+                liquid_soft_->updateAcceleration(Real(advection_dt));
+            if (medium_)
+                medium_->update_position_.exec();
             if (flow_ && flow_->exec(Real(advection_dt)))
-                gravity_.exec(); // for the new particles
-            if (++advection_steps_ % 100 == 0)
-                sort_.exec();
+                medium_->gravity_.exec(); // for the new particles
+            if (++advection_steps_ % 100 == 0 && medium_)
+                medium_->sort_.exec();
             update();
         }
+        if (soft_)
+            soft_->contact_->finishAverage();
         if (forces_)
             forces_->total_->finishAverage();
         if (total_contact_force_)
@@ -918,7 +1237,7 @@ class FluidEnvironments::Implementation
         std::int64_t number = environments_.NumberOfEnvironments();
         if (name == "Origin" || name == "Gravity")
         {
-            DataDescription view = getView(name == "Origin" ? *environments_.dvOrigin() : *gravity_.dvGravity(), {number});
+            DataDescription view = getView(name == "Origin" ? *environments_.dvOrigin() : *environments_.getVariableByName<Vecd>("Gravity"), {number});
             synchronize();
             return view;
         }
@@ -933,8 +1252,13 @@ class FluidEnvironments::Implementation
         if (!recording_)
         {
             recording_ = makeUnique<BodyStatesRecordingToVtpCK<Policy>>(system_);
-            recording_->addToWrite<Vecd>(fluid_, "Velocity");
-            recording_->addToWrite<Real>(fluid_, "Pressure");
+            if (medium_)
+            {
+                recording_->addToWrite<Vecd>(medium_->fluid_, "Velocity");
+                recording_->addToWrite<Real>(medium_->fluid_, "Pressure");
+            }
+            if (soft_)
+                recording_->addToWrite<Vecd>(soft_->body_, "Velocity");
         }
         recording_->writeToFile();
     };
@@ -980,6 +1304,16 @@ DataDescription FluidEnvironments::particleData(const std::string &body, const s
     return implementation_->particleData(body, name);
 }
 //=================================================================================================//
+StdVec<std::string> FluidEnvironments::bodyNames() const
+{
+    StdVec<std::string> names{"solids"};
+    if (implementation_->medium_)
+        names.push_back("fluid");
+    if (implementation_->soft_)
+        names.push_back("soft");
+    return names;
+}
+//=================================================================================================//
 StdVec<std::string> FluidEnvironments::particleDataNames(const std::string &body)
 {
     StdVec<std::string> names;
@@ -1007,19 +1341,19 @@ DataDescription FluidEnvironments::orderedParticleData(const std::string &body, 
 //=================================================================================================//
 DataDescription FluidEnvironments::environmentData(const std::string &name) { return implementation_->environmentData(name); }
 //=================================================================================================//
-StdVec<Real> FluidEnvironments::mechanicalEnergies() { return implementation_->energies_.exec(); }
-//=================================================================================================//
-StdVec<Real> FluidEnvironments::maximumSpeeds()
+StdVec<Real> FluidEnvironments::mechanicalEnergies()
 {
-    StdVec<Real> speeds;
-    for (auto &speed : implementation_->maximum_speeds_.exec())
-        speeds.push_back(speed.first);
-    return speeds;
+    implementation_->getBodyData("fluid"); // it exists
+    return implementation_->medium_->energies_.exec();
 }
 //=================================================================================================//
-StdVec<Vecd> FluidEnvironments::averagePositions()
+StdVec<Real> FluidEnvironments::maximumSpeeds(const std::string &body) { return implementation_->maximumSpeeds(body); }
+//=================================================================================================//
+StdVec<Vecd> FluidEnvironments::averagePositions(const std::string &body)
 {
-    StdVec<Vecd> positions = implementation_->average_positions_.exec();
+    implementation_->getBodyData(body); // it exists
+    StdVec<Vecd> positions = body == "soft" ? implementation_->soft_->average_positions_.exec()
+                                            : implementation_->medium_->average_positions_.exec();
     for (UnsignedInt k = 0; k != positions.size(); ++k)
         positions[k] -= implementation_->tiling_.Offset(k);
     return positions;

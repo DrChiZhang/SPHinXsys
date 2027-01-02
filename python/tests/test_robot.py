@@ -27,6 +27,7 @@ def joint(kind, axis, limit):
 
 ARM = f"""<mujoco><compiler angle="radian"/><worldbody><body name="arm">
 <inertial pos="0 0 0" mass="1" diaginertia="0.01 0.01 0.01"/>
+<geom type="sphere" size="0.03"/>
 {"".join(joint("slide", axis, 1) for axis in "xyz")}{"".join(joint("hinge", axis, 3) for axis in "xyz")}
 <site name="attachment_site" quat="0 1 0 0"/></body></worldbody>
 <actuator>{"".join(f'<position name="slide_{a}" joint="slide_{a}" kp="5000" kv="300"/>' for a in "xyz")}
@@ -54,7 +55,8 @@ class Robot(unittest.TestCase):
             with open(os.path.join(cls.folder.name, name), "w") as file:
                 file.write(text)
         cls.arm = robot.Arm("arm.xml", (0, 0, 0, 0, 0, 0))
-        cls.gripper = robot.Gripper("gripper.xml", "palm", open=0.19, closed=0.0, grasp_position=(0, 0, 0.1))
+        cls.gripper = robot.Gripper("gripper.xml", "palm", open=0.19, closed=0.0, grasp_position=(0, 0, 0.1), fingers=(
+            robot.Finger("left", (-0.03, 0.0, 0.07), (0.03, 0.06, 0.13)), robot.Finger("right", (-0.03, -0.06, 0.07), (0.03, 0.0, 0.13))))
         cls.simulation = cls.cell().build()
 
     @classmethod
@@ -161,6 +163,71 @@ class Robot(unittest.TestCase):
             simulation.step(0.02)
             loads.append(simulation.joint_torques[0, 2])
         self.assertAlmostEqual(np.mean(loads) - empty, 2.0 * 9.81 + weight, delta=0.05 * weight)
+
+    def test_lifting_water_with_soft_body(self):
+        """The arm carries the cup, the water and a soft cube in it."""
+        cell, half = self.cell(1), 0.05
+        cell.scene.set_soft(hyle.box((-half, -half, WALL), (half, half, WALL + 2 * half)), 3.0e4, 1500.0, 0.45, friction=0.5)
+        simulation = cell.build()
+        liquid = simulation.liquid
+        weight = 9.81 * DP ** 3 * (1000 * liquid.fluid.particles_per_env + 1500 * liquid.soft.particles_per_env)
+        down = np.diag([1.0, -1.0, -1.0])
+        simulation.set_joint_positions(simulation.inverse_kinematics((0, 0, 0.24), down)[0])
+        simulation.step(0.3)
+        empty = simulation.joint_torques[0, 2]
+        simulation.set_gripper(1.0)
+        simulation.step(0.4)
+        for lifted in np.linspace(0.0, 0.1, 11)[1:]:
+            simulation.set_joint_targets(simulation.inverse_kinematics((0, 0, 0.24 + lifted), down)[0])
+            simulation.step(0.04)
+        simulation.step(0.4)
+        loads = []
+        for _ in range(20):
+            simulation.step(0.02)
+            loads.append(simulation.joint_torques[0, 2])
+        self.assertAlmostEqual(np.mean(loads) - empty, 2.0 * 9.81 + weight, delta=0.05 * weight)
+        _, positions = simulation.snapshot()
+        self.assertEqual(len(positions), liquid.fluid.particles_per_env + simulation.soft_particles)
+
+    def test_lifting_soft_body(self):
+        """The fingers hold a soft cube by friction, and the arm carries its weight."""
+        size, density = 0.12, 200.0
+        scene = hyle.Scene(lower=(-0.3, -0.3, -0.1), upper=(0.3, 0.3, 0.9), spacing=DP, num_envs=2)
+        scene.set_soft(hyle.box((-size / 2, -size / 2, 0), (size / 2, size / 2, size)), 3.0e4, density, 0.45, friction=0.8)
+        cell = robot.Cell(scene, self.arm, self.gripper, base=(0, 0, 0.6), models=self.folder.name)
+        cell.add_object("table", [robot.Box((-0.3, -0.3, -0.1), (0.3, 0.3, 0.0))])
+        fingers = cell.add_fingers()
+        simulation = cell.build()
+        self.assertAlmostEqual(simulation.interval, 0.002)
+        index = [simulation.liquid.solid_names.index(name) for name in fingers]
+        weight, down = 9.81 * density * size ** 3, np.diag([1.0, -1.0, -1.0])
+        simulation.set_joint_positions(simulation.inverse_kinematics((0, 0, 0.06), down)[0])
+        simulation.step(0.3)
+        empty = simulation.joint_torques[:, 2].copy()
+        self.assertEqual(np.abs(simulation.liquid.soft_forces.numpy()[:, index]).max(), 0.0)
+        simulation.set_gripper(1.0 - 0.05 / 0.19)
+        simulation.step(0.4)
+        for lifted in np.linspace(0.0, 0.1, 11)[1:]:
+            simulation.set_joint_targets(simulation.inverse_kinematics((0, 0, 0.06 + lifted), down)[0])
+            simulation.step(0.04)
+        simulation.step(0.5)
+        heights = simulation.liquid.soft.ordered("Position").numpy()[..., 2].mean(axis=1)
+        np.testing.assert_allclose(heights, 0.06 + 0.1, atol=0.01)
+        forces = simulation.liquid.soft_forces.numpy()[:, index]
+        np.testing.assert_allclose(-forces[..., 2].sum(axis=1), weight, rtol=0.05)
+        np.testing.assert_allclose(simulation.joint_torques[:, 2] - empty, weight, rtol=0.05)
+
+    def test_collision_of_arm(self):
+        """A path on which the arm runs into an object is refused."""
+        cell = self.cell(1)
+        cell.add_object("post", [robot.Box((0.15, -0.02, 0.0), (0.2, 0.02, 0.9))], liquid=False)
+        simulation, down = cell.build(), np.diag([1.0, -1.0, -1.0])
+        path = np.zeros((11, 1, 3)) + (0, 0, 0.4)
+        path[:, 0, 0] = np.linspace(0.0, 0.05, 11)
+        simulation.inverse_kinematics_path(path, np.broadcast_to(down, (11, 1, 3, 3)))
+        path[:, 0, 0] = np.linspace(0.0, 0.17, 11)
+        with self.assertRaisesRegex(robot.UnreachableError, "post"):
+            simulation.inverse_kinematics_path(path, np.broadcast_to(down, (11, 1, 3, 3)))
 
     @unittest.skipIf(Recorder is None, "needs the package pyarrow")
     def test_recording(self):
