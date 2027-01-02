@@ -28,7 +28,7 @@ and contact do not need remeshing. The aims of Hyle are:
 
 ## What works today
 
-The project is under development. The Python interface covers liquids, granular materials and rigid bodies. Other materials are available in C++ only.
+The project is under development. The Python interface covers liquids, granular materials, rigid bodies and elastic soft bodies, the latter not yet together with a liquid. Other materials are available in C++ only.
 
 | | Python, many environments | C++ |
 |---|:---:|:---:|

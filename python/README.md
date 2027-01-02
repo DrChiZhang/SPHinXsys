@@ -56,6 +56,9 @@ velocities[:, 0, 0] = 0.1
 - `simulation.fluid.names` lists the available data.
 - `scene.set_granular(shape, density, friction_angle)` is a dry granular material such as sand instead of the liquid.
   Its particles are `simulation.granular`, those of a liquid `simulation.fluid`, and `simulation.medium` is either of them.
+- `scene.set_soft(shape, youngs_modulus, density, poisson_ratio, friction, fixed)` is an elastic body with large deformation,
+  which solids can press, grip and lift. Its particles are `simulation.soft`, and `simulation.soft_forces` are its forces on
+  the solids. It is not yet possible together with a liquid or a granular material.
 - Solids are fixed, move with given velocities (`moving=True`) or are free (`density=...`), i.e. moved by the liquid,
   the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
 - `add_solid(..., moving=True, density=..., max_force=..., max_torque=...)` is a driven solid, e.g. a tool held by a robot:
@@ -153,6 +156,10 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
 ## Limits
 
 - One liquid or one granular material, which are weakly compressible. There is no surface tension and no air.
+- There is one soft body in each environment, without contact with itself. In [validation/soft_body.py](validation/soft_body.py),
+  the force for compressing a cube is 10, 5 and 3% too small (5% strain) with 10, 20 and 32 particles for its height.
+  On a slope it sticks without creep below the friction angle. When it slides slowly, parts of its surface stick, so that the
+  mean friction is up to 12% lower than that of the coefficient.
 - The granular material is a continuum: single grains, lumps and segregation are not computed.
   It sticks to all solids as if they were rough. Do not press it against a wall with a tool driven by given velocities:
   if it can not get out of the way, the simulation fails. Inlets are only for liquids.

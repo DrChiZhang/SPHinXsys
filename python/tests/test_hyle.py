@@ -721,5 +721,88 @@ class Granular(unittest.TestCase):
             sand(0.1, 0.1).fluid
 
 
+class Soft(unittest.TestCase):
+    """An elastic cube of 4 cm between rigid solids"""
+    DX, SIZE, DENSITY = 0.004, 0.04, 1000.0
+    WEIGHT = DENSITY * SIZE**3 * 9.81
+
+    def scene(self, num_envs=1, **options):
+        half, wall = self.SIZE / 2, 4 * self.DX
+        scene = hyle.Scene((-0.08, -0.08, -wall), (0.08, 0.08, 0.12), self.DX, num_envs=num_envs)
+        scene.add_solid("floor", hyle.box((-0.08, -0.08, -wall), (0.08, 0.08, 0)))
+        scene.set_soft(hyle.box((-half, -half, 0), (half, half, self.SIZE)), 5.0e4, self.DENSITY, **options)
+        return scene
+
+    def test_rest_on_slope_and_reset(self):
+        simulation = self.scene(num_envs=3).build()
+        angle = np.radians(20)  # less than the friction angle of 26.6 degrees
+        simulation.set_gravity((9.81 * np.sin(angle), 0, -9.81 * np.cos(angle)), [1, 2])
+        simulation.step(0.3)
+        first = simulation.average_positions()
+        simulation.step(0.2)
+        np.testing.assert_allclose(simulation.average_positions(), first, atol=2.0e-4)
+        np.testing.assert_allclose(simulation.soft_forces.numpy()[0, 0], (0, 0, -self.WEIGHT), atol=0.05 * self.WEIGHT)
+        np.testing.assert_allclose(simulation.soft_forces.numpy()[1, 0, 0], self.WEIGHT * np.sin(angle), atol=0.05 * self.WEIGHT)
+        others = simulation.soft.ordered("Position").numpy()[:2].copy()
+        simulation.reset(2)
+        positions = simulation.soft.ordered("Position").numpy()
+        np.testing.assert_array_equal(positions[:2], others)
+        np.testing.assert_allclose(positions[2].min(axis=0), (-0.018, -0.018, 0.002), atol=1.0e-5)
+        self.assertEqual(np.abs(simulation.soft.ordered("Velocity").numpy()[2]).max(), 0.0)
+
+    def test_grip(self):
+        """Two plates press the cube, lift it and hold it, if the friction is sufficient."""
+        half, wall = self.SIZE / 2, 4 * self.DX
+        for friction, is_held in ((0.5, True), (0.05, False)):
+            scene = self.scene(friction=friction)
+            for name, side in (("left", -1), ("right", 1)):
+                inner, outer = side * half, side * (half + wall)
+                scene.add_solid(name, hyle.box((min(inner, outer), -half, 0.01), (max(inner, outer), half, 0.03)), moving=True)
+            simulation = scene.build()
+            for duration, closing, lifting in ((0.1, 0.02, 0), (0.2, 0, 0.15), (0.3, 0, 0)):
+                simulation.set_velocity("left", (closing, 0, lifting))
+                simulation.set_velocity("right", (-closing, 0, lifting))
+                simulation.step(duration)
+            height = simulation.average_positions()[0, 2]
+            if is_held:
+                self.assertAlmostEqual(height, self.SIZE / 2 + 0.03, delta=0.002)
+                simulation.step(0.1)  # the averages above include stopping the cube
+                forces = simulation.soft_forces.numpy()[0]
+                self.assertAlmostEqual(-forces[1:, 2].sum() / self.WEIGHT, 1, delta=0.05)
+                self.assertAlmostEqual(forces[1, 0] / forces[2, 0], -1, delta=0.05)
+            else:
+                self.assertLess(height, self.SIZE / 2 + 0.01)
+
+    def test_free_solid_on_fixed_body(self):
+        half = self.SIZE / 2
+        scene = self.scene(fixed=hyle.box((-half, -half, 0), (half, half, self.DX)))
+        scene.add_solid("weight", hyle.box((-0.012, -0.012, self.SIZE), (0.012, 0.012, self.SIZE + 0.024)), density=3000)
+        simulation = scene.build()
+        simulation.step(0.5)
+        simulation.step(0.2)
+        mass = 3000 * 0.024**3
+        self.assertAlmostEqual(simulation.soft_forces.numpy()[0, 1, 2] / (9.81 * mass), 1, delta=0.05)
+        self.assertLess(simulation.translations.numpy()[0, 1, 2], -1.0e-4)
+        positions = simulation.soft.ordered("Position").numpy()[0]
+        start = simulation.soft.ordered("InitialPosition").numpy()[0]
+        fixed = start[:, 2] < self.DX
+        np.testing.assert_array_equal(positions[fixed], start[fixed])
+
+    def test_errors(self):
+        simulation = self.scene().build()
+        with self.assertRaises(hyle.Error):
+            simulation.medium["Velocity"]
+        with self.assertRaises(hyle.Error):
+            simulation.energies()
+        scene = self.scene()
+        scene.set_fluid(hyle.box((-0.08, -0.08, 0.05), (0.08, 0.08, 0.1)))
+        with self.assertRaises(hyle.Error):
+            scene.build()
+        scene = self.scene()
+        scene.add_solid("box", hyle.box((-0.01, -0.01, 0.02), (0.01, 0.01, 0.05)))
+        with self.assertRaises(hyle.Error):
+            scene.build()
+
+
 if __name__ == "__main__":
     unittest.main()
