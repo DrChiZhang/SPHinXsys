@@ -176,6 +176,8 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
 - The granular material is a continuum: single grains, lumps and segregation are not computed.
   It sticks to all solids as if they were rough. Do not press it against a wall with a tool driven by given velocities:
   if it can not get out of the way, the simulation fails. Inlets are only for liquids.
+- Solids which move in a liquid feel a false resistance. It is proportional to the speed, increases with the pressure, i.e. with the depth,
+  and does not decrease with the spacing, see [validation/forced_heave.py](validation/forced_heave.py).
 - Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
   Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
 - The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop
