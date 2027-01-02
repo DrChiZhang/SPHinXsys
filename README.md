@@ -28,7 +28,7 @@ and contact do not need remeshing. The aims of Hyle are:
 
 ## What works today
 
-The project is under development. The Python interface covers liquids, granular materials, rigid bodies and elastic soft bodies, the latter not yet together with a liquid. Other materials are available in C++ only.
+The project is under development. The Python interface covers liquids, granular materials, rigid bodies and elastic soft bodies. Soft bodies can be used together with a liquid, granular materials only with rigid bodies. Other materials are available in C++ only.
 
 | | Python, many environments | C++ |
 |---|:---:|:---:|
@@ -37,7 +37,7 @@ The project is under development. The Python interface covers liquids, granular 
 | Contact and joints (fixed, hinge, slider, ball) | yes | yes |
 | Inlets and outlets | yes | yes |
 | Forces and torques of the material on solids | yes | yes |
-| Elastic soft bodies, pressed and gripped by rigid ones | yes | yes |
+| Elastic soft bodies, pressed and gripped by rigid ones, also in a liquid | yes | yes |
 | Plastic solids | – | yes |
 | Dry granular materials such as sand, as a continuum | yes | yes |
 | Shells, muscles, heat and mass transfer | – | yes, partly on the CPU only |
@@ -52,7 +52,7 @@ What this means for the tasks we aim at:
 | Stirring | example in Python, forces not compared with experiments |
 | Underwater and floating objects | possible in Python, but floating objects are damped too much |
 | Scooping granular materials | example with a robot, the force on the tool is not compared with experiments |
-| Handling soft tissue | pressing and gripping with a robot, elastic material only, no cutting, not yet with a liquid |
+| Handling soft tissue | pressing and gripping with a robot, elastic material only, no cutting. Possible under water, but forces are unreliable if a thin film of water is trapped in the grip |
 
 ## Robots
 
@@ -137,7 +137,8 @@ four environments (1872 particles of water in each) took 15 892 steps and 5.7 s 
 |---|---|---|
 | Dam break with an obstacle, [SPHERIC test 2](https://www.spheric-sph.org/tests/test-02) | water heights within 2 to 4 cm (initially 55 cm), pressures 2 to 4 s after the start within 4 to 9 % | peaks of impact pressures; pressure near the ground shortly after the impact, 33 to 39 % too high |
 | Heave decay of a floating sphere, [Kramer et al. 2021](https://www.mdpi.com/1996-1073/14/2/269) | period within 5 % | amplitude: the first trough is 16 to 24 % too small, at every resolution |
-| Compression and indentation of a soft body, analytical | force for compression within 2 %, on a sphere pressed into a layer within 8 %, with 32 particles across the height | with 10 particles, indentation forces are 10 to 37 % too small, most for the smallest depth |
+| Compression and indentation of a soft body, analytical | force for compression within 2 %, on a sphere pressed into a layer about 5 %, with 32 particles across the height | with 10 particles, indentation forces are 6 to 7 % too small, and 17 % for the smallest depth |
+| Soft cubes floating in water and a soft layer below water, analytical | submerged part of the volume within 0.02 with 20 particles across the height | with 10 particles, the submerged part is 0.04 to 0.06 too small; the layer is compressed 22 % too much, and still 11 % with 20 |
 | Buoyancy of a submerged box, analytical | within 0.7 % with 16 particles across its thickness | 9 % too high with 4 particles |
 
 Water at rest also keeps a velocity of some cm/s. We recommend solving these problems before training on
@@ -149,7 +150,7 @@ The scripts are in [python/validation](python/validation). All open problems are
 
 1. Correct the damping of floating objects and the motion of water at rest.
 2. Compare forces on tools with experiments.
-3. Soft bodies in contact with a liquid.
+3. Gripping soft bodies under water, where a thin film of water between the surfaces is not resolved.
 
 ## Differences from SPHinXsys
 

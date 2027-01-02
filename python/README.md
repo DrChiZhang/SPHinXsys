@@ -58,7 +58,7 @@ velocities[:, 0, 0] = 0.1
   Its particles are `simulation.granular`, those of a liquid `simulation.fluid`, and `simulation.medium` is either of them.
 - `scene.set_soft(shape, youngs_modulus, density, poisson_ratio, friction, fixed, damping)` is an elastic body with large deformation,
   which solids can press, grip and lift. Its particles are `simulation.soft`, and `simulation.soft_forces` are its forces on
-  the solids. It is not yet possible together with a liquid or a granular material. `damping` (0 to 1, normally 1) removes
+  the solids. It can be used together with a liquid, which then also acts on the soft body, but not with a granular material. `damping` (0 to 1, normally 1) removes
   vibrations with the wavelength of the particles. With small values, they let the body slide on a slope or from a grip.
 - Solids are fixed, move with given velocities (`moving=True`) or are free (`density=...`), i.e. moved by the liquid,
   the gravity and the contact with other solids. `set_mass()` gives free solids another mass in each environment.
@@ -160,12 +160,17 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
 
 ## Limits
 
-- One liquid or one granular material, which are weakly compressible. There is no surface tension and no air.
+- One liquid or one granular material in a scene, which are weakly compressible. There is no surface tension and no air.
 - There is one soft body in each environment, without contact with itself. In [validation/soft_body.py](validation/soft_body.py),
   the force for compressing a cube is 4, 2 and 2% too small with 10, 20 and 32 particles for its height. The force on a sphere pressed
-  into a layer by 7 to 13% of its thickness is 10 to 17, 7 to 8 and 5 to 6% smaller than that of an equation for thin layers. If the sphere
+  into a layer by 7 to 13% of its thickness is 6 to 7, 5 to 6 and 5% smaller than that of an equation for thin layers. If the sphere
   is pressed in by less than one particle distance, the error is larger. On a slope the cube sticks without creep below the friction angle,
   and slides with the right acceleration above it, except for an error of 5% just above this angle.
+- In [validation/soft_in_liquid.py](validation/soft_in_liquid.py), soft cubes with 0.3, 0.5 and 0.8 times the density of water float with
+  0.26, 0.46 and 0.74 of their volume in the water with 10 particles for the height, and 0.29, 0.49 and 0.78 with 20. A soft layer
+  on the ground is compressed by the water above it 22, 14 and 11% too much with 10, 16 and 20 particles.
+- If a gripper closes on a soft body under water, a film of water one or two particles thick can be trapped between them. Its
+  particles vibrate, and the forces are then unreliable. Without trapped water, gripping under water works.
 - The simulation of a soft body fails if it is locally compressed by more than about 60%, e.g. by a tool with sharp edges.
   Tools and fingers must be at least 3 spacings thick.
 - The granular material is a continuum: single grains, lumps and segregation are not computed.
@@ -174,7 +179,7 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
 - Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
   Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
 - The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop
-  at other ones, but driven ones do. A solid lying on the ground is not lifted by the buoyancy until the liquid gets below it.
+  at other ones, but driven ones do. A solid or soft body lying on the ground is not lifted by the buoyancy until the liquid gets below it.
 - Joints have no limits and no motors, other than that a driven solid can be connected. Free solids start at rest and are homogeneous, other values can be assigned to
   `velocities`, `masses` and `inertias`.
 - The liquid in a nozzle moves with the given speed against any pressure. Its volume is finite, and removed liquid
