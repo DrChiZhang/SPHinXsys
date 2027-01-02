@@ -839,6 +839,45 @@ class Soft(unittest.TestCase):
             np.testing.assert_array_equal(body.ordered("Position").numpy()[0], positions)
         self.assertAlmostEqual(simulation.soft.ordered("Position").numpy()[1, :, 2].mean(), depth, places=5)
 
+    def test_gliding_in_liquid(self):
+        """The resistance is that of a rigid cube, and the total momentum only changes by the force on the tank."""
+        half, wall, depth = 0.08, 4 * self.DX, 0.2
+        speeds = {}
+        for kind in ("soft", "rigid"):
+            scene = hyle.Scene((-half - wall, -half - wall, -wall), (half + wall, half + wall, depth + 0.04), self.DX, forces=True)
+            scene.set_fluid(hyle.box((-half, -half, 0), (half, half, depth)), 1000.0, max_speed=1.5, viscosity=1.0e-3)
+            scene.add_solid("tank", hyle.box((-half - wall, -half - wall, -wall), (half + wall, half + wall, depth + 0.04))
+                            - hyle.box((-half, -half, 0), (half, half, 2 * depth)))
+            cube = hyle.box((-0.048, -0.02, 0.06), (-0.008, 0.02, 0.1))
+            if kind == "soft":
+                scene.set_soft(cube, 1.0e5, 1000.0, friction=0.0)
+            else:
+                scene.add_solid("cube", cube, density=1000.0)
+            simulation = scene.build()
+            simulation.step(0.1)
+            if kind == "soft":
+                velocity = simulation.soft["Velocity"].numpy()
+                velocity[:, 0] += 0.1
+                simulation.soft["Velocity"].assign(velocity)
+
+                def momentum():
+                    return sum(body.ordered("Velocity").numpy()[0].astype(float).sum(axis=0) for body in (simulation.fluid, simulation.soft))
+
+                mass = simulation.fluid.particles_per_env + simulation.soft.particles_per_env
+                before = momentum()
+                simulation.step(0.1)
+                change = (momentum() - before) / 0.1
+                weight = mass * 9.81
+                np.testing.assert_allclose(simulation.forces.numpy()[0, 0] / (1000 * self.DX**3) / weight,
+                                           (np.array((0, 0, -weight)) - change) / weight, atol=2e-3)
+                speeds[kind] = simulation.soft.ordered("Velocity").numpy()[0, :, 0].mean()
+            else:
+                simulation.velocities.assign(simulation.velocities.numpy() + [[[0, 0, 0], [0.1, 0, 0]]])
+                simulation.step(0.1)
+                speeds[kind] = simulation.velocities.numpy()[0, 1, 0]
+        self.assertGreater(speeds["soft"], 0.03)
+        self.assertAlmostEqual(speeds["soft"], speeds["rigid"], delta=0.015)
+
     def test_layer_below_liquid(self):
         """The water compresses a soft layer between walls by its weight."""
         half, wall, height, depth = 0.04, 4 * self.DX, 0.04, 0.08

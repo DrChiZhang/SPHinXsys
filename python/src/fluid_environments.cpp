@@ -382,8 +382,7 @@ class LiquidDynamics : public MaterialDynamics
     InteractionDynamicsCK<Policy, fluid_dynamics::AcousticStep2ndHalfWithWallRiemannCK> second_half_;
     InteractionDynamicsCK<Policy, fluid_dynamics::FreeSurfaceIndicationComplexSpatialTemporalCK> indicator_;
     UniquePtr<InteractionDynamicsCK<Policy, fluid_dynamics::ViscousForceWithWallCK>> viscous_force_;
-    UniquePtr<InteractionDynamicsCK<Policy, EnvironmentPressureForceCK<Contact<>>>> pressure_force_on_solids_;
-    UniquePtr<EnvironmentForceBalanceCK<Policy>> force_balance_;
+    UniquePtr<InteractionDynamicsCK<Policy, EnvironmentPressureForceCK<Contact<RigidSurface>>>> pressure_force_on_solids_;
     UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
         viscous_force_on_solids_;
 
@@ -412,18 +411,13 @@ class LiquidDynamics : public MaterialDynamics
     virtual void secondHalf(Real dt) override { second_half_.exec(dt); };
     virtual StdVec<std::string> defineForces(Contact<> &solids_contact, EnvironmentMotionCK<Policy> &motion) override
     {
-        pressure_force_on_solids_ = makeUnique<typename decltype(pressure_force_on_solids_)::element_type>(solids_contact, motion);
-        force_balance_ = makeUnique<EnvironmentForceBalanceCK<Policy>>(motion.getSPHBody(), motion.getEnvironments());
+        pressure_force_on_solids_ = makeUnique<typename decltype(pressure_force_on_solids_)::element_type>(solids_contact, RigidSurface(motion));
         if (!is_viscous_)
             return {"PressureForceFromFluid"};
         viscous_force_on_solids_ = makeUnique<typename decltype(viscous_force_on_solids_)::element_type>(solids_contact);
         return {"PressureForceFromFluid", "ViscousForceFromFluid"};
     };
-    virtual void acousticForces(Real dt) override
-    {
-        pressure_force_on_solids_->exec(dt);
-        force_balance_->exec();
-    };
+    virtual void acousticForces(Real dt) override { pressure_force_on_solids_->exec(dt); };
     virtual void advectionForces() override
     {
         if (viscous_force_on_solids_)
@@ -580,9 +574,8 @@ class LiquidSoftCoupling
     SolidBody &soft_;
     Contact<> contact_of_liquid_, contact_of_soft_;
     UpdateRelation<Policy, Contact<>> update_contact_of_liquid_, update_contact_of_soft_;
-    UniquePtr<InteractionDynamicsCK<Policy, FSI::PressureForceOnStructure<fluid_dynamics::AcousticStep2ndHalf<
-                                                Contact<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>>>>>
-        pressure_force_;
+    UniquePtr<InteractionDynamicsCK<Policy, EnvironmentPressureForceCK<Contact<DeformedSurface>>>> pressure_force_;
+    UniquePtr<StateDynamics<Policy, EnvironmentAppliedForceCK>> applied_force_;
     UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
         viscous_force_;
     DiscreteVariable<Vecd> *dv_vel_, *dv_vel_ave_, *dv_acc_ave_, *dv_previous_vel_;
@@ -596,14 +589,16 @@ class LiquidSoftCoupling
     };
 
   public:
-    LiquidSoftCoupling(FluidBody &liquid, SolidBody &soft, bool is_viscous)
+    LiquidSoftCoupling(FluidBody &liquid, SolidBody &soft, Environments &environments, bool is_viscous)
         : soft_(soft), contact_of_liquid_(liquid, soft), contact_of_soft_(soft, liquid),
           update_contact_of_liquid_(contact_of_liquid_), update_contact_of_soft_(contact_of_soft_),
           dv_vel_(soft.getBaseParticles().getVariableByName<Vecd>("Velocity")),
           dv_vel_ave_(registerVariable("AverageVelocity")), dv_acc_ave_(registerVariable("AverageAcceleration")),
           dv_previous_vel_(registerVariable("PreviousVelocity"))
     {
-        pressure_force_ = makeUnique<typename decltype(pressure_force_)::element_type>(contact_of_soft_);
+        pressure_force_ = makeUnique<typename decltype(pressure_force_)::element_type>(
+            contact_of_soft_, DeformedSurface(soft, environments));
+        applied_force_ = makeUnique<StateDynamics<Policy, EnvironmentAppliedForceCK>>(soft);
         if (is_viscous)
             viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(contact_of_soft_);
     };
@@ -637,7 +632,9 @@ class LiquidSoftCoupling
                         previous[i] = vel[i]; });
     };
 
+    /** To be balanced before it is applied. */
     void acousticForce(Real dt) { pressure_force_->exec(dt); };
+    void applyForce() { applied_force_->exec(); };
     void advectionForce()
     {
         if (viscous_force_)
@@ -707,7 +704,8 @@ class FluidEnvironments::Implementation
             : contact_(solids, fluid), update_relation_(contact_),
               total_(makeUnique<EnvironmentForceCK<Policy>>(motion, dynamics.defineForces(contact_, motion))) {};
     };
-    UniquePtr<Forces> forces_;
+    UniquePtr<Forces> forces_; /**< also with a soft body in a liquid, for the balance */
+    UniquePtr<EnvironmentForceBalanceCK<Policy>> force_balance_;
     UniquePtr<EnvironmentContactCK<Policy>> contact_force_; /**< with free solids */
     UniquePtr<EnvironmentForceCK<Policy>> total_contact_force_;
     UniquePtr<EnvironmentFlowCK<Policy>> flow_; /**< with inlets or outlets */
@@ -822,7 +820,7 @@ class FluidEnvironments::Implementation
             soft_ = makeUnique<SoftBodyDynamics>(system_, environments_, tiling_, solids_shape_, scene_.soft_body, scene_.gravity);
         if (medium_ && soft_)
         {
-            liquid_soft_ = makeUnique<LiquidSoftCoupling>(medium_->fluid_, soft_->body_, scene_.viscosity > 0.0);
+            liquid_soft_ = makeUnique<LiquidSoftCoupling>(medium_->fluid_, soft_->body_, environments_, scene_.viscosity > 0.0);
             medium_->dynamics_->addContact(liquid_soft_->contactOfLiquid());
             medium_->summation_.addPostContactInteraction(liquid_soft_->contactOfLiquid());
         }
@@ -838,8 +836,15 @@ class FluidEnvironments::Implementation
             }
         }
         setupJoints();
-        if (scene_.has_forces && medium_)
+        if ((scene_.has_forces || liquid_soft_) && medium_)
             forces_ = makeUnique<Forces>(solids_, medium_->fluid_, motion_, *medium_->dynamics_);
+        if (forces_ && !scene_.is_granular)
+        {
+            StdVec<SPHBody *> bodies{&solids_};
+            if (soft_)
+                bodies.push_back(&soft_->body_);
+            force_balance_ = makeUnique<EnvironmentForceBalanceCK<Policy>>(bodies, environments_);
+        }
         if (soft_)
         {
             StdVec<Shape *> shapes;
@@ -1098,12 +1103,15 @@ class FluidEnvironments::Implementation
                 if (soft_)
                     soft_->secondHalf(Real(dt));
                 if (forces_)
-                {
                     medium_->dynamics_->acousticForces(Real(dt));
-                    forces_->total_->exec(Real(dt));
-                }
                 if (liquid_soft_)
                     liquid_soft_->acousticForce(Real(dt));
+                if (force_balance_)
+                    force_balance_->exec();
+                if (forces_)
+                    forces_->total_->exec(Real(dt));
+                if (liquid_soft_)
+                    liquid_soft_->applyForce();
                 if (soft_)
                     soft_->contact_->exec(Real(dt));
                 if (contact_force_)

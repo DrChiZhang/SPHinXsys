@@ -139,7 +139,7 @@ four environments (1872 particles of water in each) took 15 892 steps and 5.7 s 
 | Heave decay of a floating sphere, [Kramer et al. 2021](https://www.mdpi.com/1996-1073/14/2/269) | period within 5 % | amplitude: between -31 and +31 % for the first trough, although the damping afterwards is right within 9 %; with the finest spacing the sphere vibrates after 1.5 s |
 | Forced heave of a sphere, potential flow | added mass within 20 %, 0.45 m below the surface within 5 %; damping of a floating sphere 0.24 to 0.29 instead of 0.24 | damping of a submerged sphere 0.06 to 0.18 instead of 0, and 0.33 at a depth of 3 m, where the added mass is also far too small |
 | Compression and indentation of a soft body, analytical | force for compression within 2 %, on a sphere pressed into a layer about 5 %, with 32 particles across the height | with 10 particles, indentation forces are 6 to 7 % too small, and 17 % for the smallest depth |
-| Soft cubes floating in water and a soft layer below water, analytical | submerged part of the volume within 0.02 with 20 particles across the height | with 10 particles, the submerged part is 0.04 to 0.06 too small; the layer is compressed 22 % too much, and still 11 % with 20 |
+| Soft cubes floating in water and a soft layer below water, analytical | submerged part of the volume within 0.02 with 16 particles across the height | with 10 particles, the error of the submerged part is up to 0.04; the layer is compressed 28 % too much, and still 14 % with 20 |
 | Buoyancy of a submerged box, analytical | 3 % too high with 16 particles across its thickness | 8 % too high with 8 particles and 23 % with 4 |
 
 Water at rest also keeps a velocity of some cm/s. We recommend solving these problems before training on

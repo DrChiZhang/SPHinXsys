@@ -54,7 +54,7 @@ def floating(resolution, density, side=0.04, size=0.12, depth=0.08):
         vertical = np.abs((u @ np.diag([1, 1, np.linalg.det(u @ v)]) @ v)[:, 2])
         return submerged, np.degrees(np.arccos(min(vertical.max(), 1.0)))
 
-    mean, scatter = settle(simulation, 3.0, measure)
+    mean, scatter = settle(simulation, 9.0, measure)  # it bobs for several seconds
     return mean[0], scatter[0], mean[1], density / WATER
 
 
