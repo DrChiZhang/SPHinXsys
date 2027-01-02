@@ -169,8 +169,8 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
   is pressed in by less than one particle distance, the error is larger. On a slope the cube sticks without creep below the friction angle,
   and slides with the right acceleration above it, except for an error of 5% just above this angle.
 - In [validation/soft_in_liquid.py](validation/soft_in_liquid.py), soft cubes with 0.3, 0.5 and 0.8 times the density of water float with
-  0.26, 0.46 and 0.74 of their volume in the water with 10 particles for the height, and 0.29, 0.49 and 0.78 with 20. A soft layer
-  on the ground is compressed by the water above it 22, 14 and 11% too much with 10, 16 and 20 particles.
+  0.26, 0.48 and 0.81 of their volume in the water with 10 particles for the height, and 0.29, 0.49 and 0.80 with 20. A soft layer
+  on the ground is compressed by the water above it 28, 17 and 14% too much with 10, 16 and 20 particles.
 - If a gripper closes on a soft body under water, a film of water one or two particles thick can be trapped between them. Its
   particles vibrate, and the forces are then unreliable. Without trapped water, gripping under water works.
 - The simulation of a soft body fails if it is locally compressed by more than about 60%, e.g. by a tool with sharp edges.
@@ -180,9 +180,10 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
   if it can not get out of the way, the simulation fails. Inlets are only for liquids.
 - Solids which move slowly in a liquid still feel a small false resistance, which decreases with the spacing, see
   [validation/forced_heave.py](validation/forced_heave.py). Several meters below the surface it is larger, and the added mass too small.
-- The pressure on solids is computed on the faces of their cubic cells. In each environment, the sum of the forces of the liquid on all solids is
+- The pressure on solids is computed on the faces of their cubic cells. In each environment, the sum of the forces of the liquid on all solids and the soft body is
   exactly the opposite of that on the liquid, e.g. the weight of water in a cup. For this, a small difference is distributed over the wet surfaces.
-  If there are several containers, a small part of an error in one of them acts on the others. Soft bodies still use the force between pairs of particles.
+  If there are several containers, a small part of an error in one of them acts on the others.
+  The forces on all solids are therefore also computed for a soft body in a liquid if `forces=False`.
 - Free solids with less than about 5 % of the density of the liquid are unstable.
 - Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
   Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
