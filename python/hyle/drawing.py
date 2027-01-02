@@ -30,14 +30,18 @@ def visible(positions, spacing):
     return positions[~filled[tuple(cells.T)]]
 
 
-def draw(renderer, model, data, positions, spacing, camera=None, color=WATER):
-    """``data`` has to contain the positions of the bodies, e.g. by ``mujoco.mj_forward``."""
+def draw(renderer, model, data, positions, spacing, camera=None, color=WATER, soft_particles=0):
+    """``data`` has to contain the positions of the bodies, e.g. by ``mujoco.mj_forward``.
+    The last ones of the particles, ``soft_particles``, are those of a soft body in the liquid."""
     renderer.update_scene(data, -1 if camera is None else camera)
     scene, matrix, size = renderer.scene, np.eye(3).ravel(), np.full(3, 0.6 * spacing)
-    color = np.array(color, np.float32)
-    for position in visible(np.asarray(positions, float), spacing)[:scene.maxgeom - scene.ngeom]:
-        mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, size, position, matrix, color)
-        scene.ngeom += 1
+    positions = np.asarray(positions, float)
+    first_soft = len(positions) - soft_particles
+    for group, group_color in ((positions[:first_soft], color), (positions[first_soft:], SOFT)):
+        group_color = np.array(group_color, np.float32)
+        for position in visible(group, spacing)[:scene.maxgeom - scene.ngeom]:
+            mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, size, position, matrix, group_color)
+            scene.ngeom += 1
     return renderer.render()
 
 
@@ -71,7 +75,7 @@ def write_videos(folder):
         mujoco.mj_forward(model, data)
         water = positions[ends[k - 1] if k else 0:ends[k]]
         for name, writer in writers.items():
-            writer.stdin.write(draw(renderer, model, data, water, task["spacing"], name, task["color"]).tobytes())
+            writer.stdin.write(draw(renderer, model, data, water, task["spacing"], name, task["color"], task.get("soft_particles", 0)).tobytes())
     for name, writer in writers.items():
         writer.stdin.close()
         if writer.wait() != 0:

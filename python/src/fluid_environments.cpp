@@ -98,22 +98,24 @@ class SolidsShape : public Shape
     };
 };
 //=================================================================================================//
-/** The liquid fills its shape without the parts occupied by solids and by the nozzles of inlets. Can be empty. */
+/** The liquid fills its shape without the parts occupied by solids, the soft body and the nozzles of inlets. Can be empty. */
 class LiquidShape : public Shape
 {
-    SharedPtr<Shape> shape_;
+    SharedPtr<Shape> shape_, soft_shape_;
     SolidsShape &solids_;
     const EnvironmentInlets &inlets_;
     BoundingBoxd scene_bounds_;
 
   public:
-    LiquidShape(SharedPtr<Shape> shape, SolidsShape &solids, const EnvironmentInlets &inlets, const BoundingBoxd &scene_bounds)
-        : Shape("Fluid"), shape_(shape), solids_(solids), inlets_(inlets), scene_bounds_(scene_bounds) {};
+    LiquidShape(SharedPtr<Shape> shape, SharedPtr<Shape> soft_shape, SolidsShape &solids, const EnvironmentInlets &inlets,
+                const BoundingBoxd &scene_bounds)
+        : Shape("Fluid"), shape_(shape), soft_shape_(soft_shape), solids_(solids), inlets_(inlets), scene_bounds_(scene_bounds) {};
     virtual ~LiquidShape() {};
 
     virtual bool checkContain(const Vecd &probe_point, bool BOUNDARY_INCLUDED = true) override
     {
-        return shape_ && shape_->checkContain(probe_point) && !solids_.checkContain(probe_point) && !inlets_.isInNozzle(probe_point);
+        return shape_ && shape_->checkContain(probe_point) && !solids_.checkContain(probe_point) &&
+               !(soft_shape_ && soft_shape_->checkContain(probe_point)) && !inlets_.isInNozzle(probe_point);
     };
     virtual Vecd findClosestPoint(const Vecd &probe_point) override
     {
@@ -135,7 +137,7 @@ const SceneDescription &checkScene(const SceneDescription &scene)
             "the scene has no fluid, granular material or soft body");
     if (const SoftBodyDescription &soft = scene.soft_body; soft.shape != nullptr)
     {
-        require(scene.fluid == nullptr && scene.inlets.empty(), "a soft body together with a liquid or a granular material is not supported yet");
+        require(!scene.is_granular, "a soft body together with a granular material is not supported yet");
         require(soft.density > 0.0 && soft.youngs_modulus > 0.0, "the density and Young's modulus of the soft body have to be positive");
         require(soft.poisson_ratio >= 0.0 && soft.poisson_ratio < 0.5, "the Poisson ratio has to be between 0 and 0.5");
         require(soft.friction >= 0.0, "the friction must not be negative");
@@ -369,6 +371,8 @@ class MaterialDynamics
     virtual StdVec<std::string> defineForces(Contact<> &solids_contact) = 0;
     virtual void acousticForces(Real dt) = 0;
     virtual void advectionForces() {};
+    /** Of the soft body, in addition to the solids. */
+    virtual void addContact(Contact<> &soft_contact) = 0;
 };
 //=================================================================================================//
 class LiquidDynamics : public MaterialDynamics
@@ -390,6 +394,14 @@ class LiquidDynamics : public MaterialDynamics
     {
         if (is_viscous)
             viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(inner, contact);
+    };
+    virtual void addContact(Contact<> &soft_contact) override
+    {
+        first_half_.addPostContactInteraction<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>(soft_contact);
+        second_half_.addPostContactInteraction<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>(soft_contact);
+        indicator_.addPostContactInteraction(soft_contact);
+        if (viscous_force_)
+            viscous_force_->addPostContactInteraction<Wall, Viscosity, NoKernelCorrectionCK>(soft_contact);
     };
     virtual void beforeAcousticSteps() override
     {
@@ -426,6 +438,10 @@ class GranularDynamics : public MaterialDynamics
   public:
     GranularDynamics(Inner<> &inner, Contact<> &contact)
         : first_half_(inner, contact), second_half_(inner, contact), stress_diffusion_(inner) {};
+    virtual void addContact(Contact<> &soft_contact) override
+    {
+        throw SPHError(__FILE__, __LINE__) << "there is no contact of a granular material with a soft body";
+    };
     virtual void firstHalf(Real dt) override
     {
         stress_diffusion_.exec();
@@ -486,6 +502,8 @@ class SoftBodyDynamics
     EnvironmentDisplacementCK<Policy> displacement_;
     InteractionDynamicsCK<Policy, EnvironmentDeformationCK<Inner<>>> deformation_;
     StateDynamics<Policy, EnvironmentGravityForceCK> gravity_;
+    UpdateCellLinkedList<Policy, RealBody> cells_;
+    StateDynamics<Policy, solid_dynamics::UpdateElasticNormalDirectionCK> normal_;
     ReduceDynamicsCK<Policy, solid_dynamics::AcousticTimeStepCK> acoustic_dt_;
     EnvironmentReduceCK<Policy, MaximumNorm<Vecd>> maximum_speeds_;
     EnvironmentReduceCK<Policy, QuantityAverage<Vecd>> average_positions_;
@@ -497,13 +515,20 @@ class SoftBodyDynamics
           body_(system, makeShared<EnvironmentShape>(tiling, *description.shape), "Soft"),
           inner_(withParticles(body_, environments, tiling, solids_shape, description), ConfigType::Lagrangian),
           correction_matrix_(inner_), first_half_(inner_, description.damping), second_half_(inner_),
-          displacement_(body_, environments), deformation_(inner_), gravity_(body_, environments, gravity), acoustic_dt_(body_, acoustic_cfl_),
+          displacement_(body_, environments), deformation_(inner_), gravity_(body_, environments, gravity), cells_(body_), normal_(body_), acoustic_dt_(body_, acoustic_cfl_),
           maximum_speeds_(environments, body_, "Velocity"), average_positions_(environments, body_, "Position")
     {
         // the neighbors and the correction are those of the initial configuration
-        UpdateCellLinkedList<Policy, RealBody>(body_).exec();
+        cells_.exec();
         UpdateRelation<Policy, Inner<>>(inner_).exec();
         correction_matrix_.exec();
+    };
+
+    /** The surface which the liquid touches, before its neighbors are searched. */
+    void updateSurface()
+    {
+        cells_.exec();
+        normal_.exec();
     };
 
     Real Density() { return DynamicCast<Material>(this, body_.getMatterMaterial()).ReferenceDensity(); };
@@ -545,6 +570,77 @@ class SoftBodyDynamics
 };
 } // namespace
 //=================================================================================================//
+/** The contact of the liquid with the soft body, in both directions. */
+class LiquidSoftCoupling
+{
+    SolidBody &soft_;
+    Contact<> contact_of_liquid_, contact_of_soft_;
+    UpdateRelation<Policy, Contact<>> update_contact_of_liquid_, update_contact_of_soft_;
+    UniquePtr<InteractionDynamicsCK<Policy, FSI::PressureForceOnStructure<fluid_dynamics::AcousticStep2ndHalf<
+                                                Contact<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>>>>>
+        pressure_force_;
+    UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
+        viscous_force_;
+    DiscreteVariable<Vecd> *dv_vel_, *dv_vel_ave_, *dv_acc_ave_, *dv_previous_vel_;
+
+    DiscreteVariable<Vecd> *registerVariable(const std::string &name)
+    {
+        BaseParticles &particles = soft_.getBaseParticles();
+        DiscreteVariable<Vecd> *variable = particles.registerStateVariable<Vecd>(name, Vecd(Vecd::Zero()));
+        particles.addEvolvingVariable<Vecd>(name);
+        return variable;
+    };
+
+  public:
+    LiquidSoftCoupling(FluidBody &liquid, SolidBody &soft, bool is_viscous)
+        : soft_(soft), contact_of_liquid_(liquid, soft), contact_of_soft_(soft, liquid),
+          update_contact_of_liquid_(contact_of_liquid_), update_contact_of_soft_(contact_of_soft_),
+          dv_vel_(soft.getBaseParticles().getVariableByName<Vecd>("Velocity")),
+          dv_vel_ave_(registerVariable("AverageVelocity")), dv_acc_ave_(registerVariable("AverageAcceleration")),
+          dv_previous_vel_(registerVariable("PreviousVelocity"))
+    {
+        pressure_force_ = makeUnique<typename decltype(pressure_force_)::element_type>(contact_of_soft_);
+        if (is_viscous)
+            viscous_force_ = makeUnique<typename decltype(viscous_force_)::element_type>(contact_of_soft_);
+    };
+
+    Contact<> &contactOfLiquid() { return contact_of_liquid_; };
+
+    void updateConfiguration()
+    {
+        update_contact_of_liquid_.exec();
+        update_contact_of_soft_.exec();
+    };
+
+    /** For the liquid, the soft body is a wall moving with its current velocity. */
+    void updateVelocity()
+    {
+        Vecd *vel = dv_vel_->DelegatedData(Policy{});
+        Vecd *vel_ave = dv_vel_ave_->DelegatedData(Policy{});
+        generic_for(Policy{}, IndexRange(0, soft_.getBaseParticles().TotalRealParticles()), [=](size_t i)
+                    { vel_ave[i] = vel[i]; });
+    };
+
+    /** The acceleration is the mean one in the last advection step, without the noise of the acoustic steps. */
+    void updateAcceleration(Real advection_dt)
+    {
+        Vecd *vel = dv_vel_->DelegatedData(Policy{});
+        Vecd *previous = dv_previous_vel_->DelegatedData(Policy{});
+        Vecd *acc_ave = dv_acc_ave_->DelegatedData(Policy{});
+        generic_for(Policy{}, IndexRange(0, soft_.getBaseParticles().TotalRealParticles()), [=](size_t i)
+                    {
+                        acc_ave[i] = (vel[i] - previous[i]) / advection_dt;
+                        previous[i] = vel[i]; });
+    };
+
+    void acousticForce(Real dt) { pressure_force_->exec(dt); };
+    void advectionForce()
+    {
+        if (viscous_force_)
+            viscous_force_->exec();
+    };
+};
+//=================================================================================================//
 class FluidEnvironments::Implementation
 {
   public:
@@ -580,7 +676,7 @@ class FluidEnvironments::Implementation
         EnvironmentReduceCK<Policy, QuantityAverage<Vecd>> average_positions_;
 
         explicit Medium(Implementation &owner)
-            : shape_(owner.scene_.fluid, owner.solids_shape_, owner.inlets_, owner.scene_.bounds),
+            : shape_(owner.scene_.fluid, owner.scene_.soft_body.shape, owner.solids_shape_, owner.inlets_, owner.scene_.bounds),
               fluid_(owner.system_, makeShared<EnvironmentShape>(owner.tiling_, shape_)),
               inner_(owner.withMaterial(fluid_)), contact_(fluid_, owner.solids_),
               fluid_cells_(fluid_), update_relation_(inner_, contact_), sort_(fluid_),
@@ -596,6 +692,7 @@ class FluidEnvironments::Implementation
     };
     UniquePtr<Medium> medium_;
     UniquePtr<SoftBodyDynamics> soft_;
+    UniquePtr<LiquidSoftCoupling> liquid_soft_;
     struct Forces /**< of the material on the solids */
     {
         Contact<> contact_;
@@ -719,6 +816,12 @@ class FluidEnvironments::Implementation
             setInitialStress();
         if (scene_.soft_body.shape)
             soft_ = makeUnique<SoftBodyDynamics>(system_, environments_, tiling_, solids_shape_, scene_.soft_body, scene_.gravity);
+        if (medium_ && soft_)
+        {
+            liquid_soft_ = makeUnique<LiquidSoftCoupling>(medium_->fluid_, soft_->body_, scene_.viscosity > 0.0);
+            medium_->dynamics_->addContact(liquid_soft_->contactOfLiquid());
+            medium_->summation_.addPostContactInteraction(liquid_soft_->contactOfLiquid());
+        }
         bool is_any_free = false;
         for (size_t n = 0; n != scene_.solids.size(); ++n)
         {
@@ -852,6 +955,11 @@ class FluidEnvironments::Implementation
             medium_->fluid_cells_.exec();
             medium_->update_relation_.exec();
         }
+        if (liquid_soft_)
+        {
+            soft_->updateSurface();
+            liquid_soft_->updateConfiguration();
+        }
         if (forces_)
             forces_->update_relation_.exec();
         if (contact_force_)
@@ -963,6 +1071,8 @@ class FluidEnvironments::Implementation
                 medium_->dynamics_->beforeAcousticSteps();
             if (forces_)
                 medium_->dynamics_->advectionForces();
+            if (liquid_soft_)
+                liquid_soft_->advectionForce();
 
             bool is_last_acoustic = false;
             for (double relaxation = advection_dt; !is_last_acoustic;)
@@ -973,6 +1083,8 @@ class FluidEnvironments::Implementation
                     medium_->dynamics_->firstHalf(Real(dt));
                 if (soft_)
                     soft_->firstHalf(Real(dt));
+                if (liquid_soft_)
+                    liquid_soft_->updateVelocity();
                 if (flow_)
                     flow_->guideVelocity();
                 if (is_any_moving_)
@@ -986,6 +1098,8 @@ class FluidEnvironments::Implementation
                     medium_->dynamics_->acousticForces(Real(dt));
                     forces_->total_->exec(Real(dt));
                 }
+                if (liquid_soft_)
+                    liquid_soft_->acousticForce(Real(dt));
                 if (soft_)
                     soft_->contact_->exec(Real(dt));
                 if (contact_force_)
@@ -996,6 +1110,8 @@ class FluidEnvironments::Implementation
                 time_ += dt;
                 ++acoustic_steps_;
             }
+            if (liquid_soft_)
+                liquid_soft_->updateAcceleration(Real(advection_dt));
             if (medium_)
                 medium_->update_position_.exec();
             if (flow_ && flow_->exec(Real(advection_dt)))

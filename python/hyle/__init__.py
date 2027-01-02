@@ -85,7 +85,7 @@ class Scene:
         ``damping`` from 0 to 1 is that of the deformation. It is like a viscosity which is proportional to the spacing and to the
         speed of sound, and has no influence on the forces at rest. With a small one, surfaces vibrate when they slide slowly.
         Local compressions of more than about 60%, which also sharp edges of tools cause, can make the simulation diverge.
-        A soft body together with a liquid or a granular material is not possible yet."""
+        It can be used together with a liquid, but not with a granular material."""
         self._description.set_soft_body(shape, fixed, density, youngs_modulus, poisson_ratio, friction, damping)
         if max_speed is not None:
             self._description.max_speed = max_speed

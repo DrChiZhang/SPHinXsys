@@ -783,6 +783,52 @@ class Soft(unittest.TestCase):
             else:
                 self.assertLess(height, self.SIZE / 2 + 0.01)
 
+    def test_floating(self):
+        """A light cube floats with the right draft. An environment is reset while the other one continues."""
+        size, wall, depth = 0.1, 4 * self.DX, 0.06
+        half = size / 2
+        scene = hyle.Scene((-half - wall, -half - wall, -wall), (half + wall, half + wall, 0.12), self.DX, num_envs=2)
+        scene.add_solid("tank", hyle.box((-half - wall, -half - wall, -wall), (half + wall, half + wall, 0.12))
+                        - hyle.box((-half, -half, 0), (half, half, 0.2)))
+        scene.set_fluid(hyle.box((-half, -half, 0), (half, half, depth)), 1000.0, max_speed=1.0)
+        bottom = depth - self.SIZE / 2
+        cube = hyle.box((-self.SIZE / 2, -self.SIZE / 2, bottom), (self.SIZE / 2, self.SIZE / 2, bottom + self.SIZE))
+        scene.set_soft(cube, 3.0e4, 500.0, friction=0.0)
+        simulation = scene.build()
+        water = simulation.fluid.particles_per_env * self.DX ** 3
+        simulation.step(1.0)
+        centers = []
+        for _ in range(25):
+            simulation.step(0.02)
+            centers.append(simulation.soft.ordered("Position").numpy()[:, :, 2].mean(axis=1))
+        draft = (water / size ** 2 - np.mean(centers, axis=0) + self.SIZE / 2) / self.SIZE / (1 - (self.SIZE / size) ** 2)
+        np.testing.assert_allclose(draft, 0.5, atol=0.06)  # half of a particle distance is 0.05
+        before = [body.ordered("Position").numpy()[0].copy() for body in (simulation.fluid, simulation.soft)]
+        simulation.reset(1)
+        for body, positions in zip((simulation.fluid, simulation.soft), before):
+            np.testing.assert_array_equal(body.ordered("Position").numpy()[0], positions)
+        self.assertAlmostEqual(simulation.soft.ordered("Position").numpy()[1, :, 2].mean(), depth, places=5)
+
+    def test_layer_below_liquid(self):
+        """The water compresses a soft layer between walls by its weight."""
+        half, wall, height, depth = 0.04, 4 * self.DX, 0.04, 0.08
+        scene = hyle.Scene((-half - wall, -half - wall, -wall), (half + wall, half + wall, 0.16), self.DX)
+        scene.add_solid("tank", hyle.box((-half - wall, -half - wall, -wall), (half + wall, half + wall, 0.16))
+                        - hyle.box((-half, -half, 0), (half, half, 0.2)))
+        scene.set_soft(hyle.box((-half, -half, 0), (half, half, height)), 2.0e4, 1000.0, 0.45, friction=0.0)
+        scene.set_fluid(hyle.box((-half, -half, height), (half, half, height + depth)), 1000.0, max_speed=1.0)
+        simulation = scene.build()
+        start = simulation.soft.ordered("Position").numpy()[0].copy()
+        simulation.step(0.6)
+        simulation.step(0.4)
+        weight = 1000 * 9.81 * (height + depth) * (2 * half) ** 2
+        self.assertAlmostEqual(-simulation.soft_forces.numpy()[0, 0, 2] / weight, 1, delta=0.05)
+        moved = start - simulation.soft.ordered("Position").numpy()[0]
+        surface = start[:, 2] > height - self.DX
+        exact = 0.50e-3  # for uniaxial strain, with the weight of the layer
+        self.assertAlmostEqual(moved[surface, 2].mean() / exact, 1.1, delta=0.2)
+        self.assertLess(np.abs(moved[:, :2]).max(), 0.05 * self.DX)
+
     def test_free_solid_on_fixed_body(self):
         half = self.SIZE / 2
         scene = self.scene(fixed=hyle.box((-half, -half, 0), (half, half, self.DX)))
@@ -805,7 +851,7 @@ class Soft(unittest.TestCase):
         with self.assertRaises(hyle.Error):
             simulation.energies()
         scene = self.scene()
-        scene.set_fluid(hyle.box((-0.08, -0.08, 0.05), (0.08, 0.08, 0.1)))
+        scene.set_granular(hyle.box((-0.08, -0.08, 0.05), (0.08, 0.08, 0.1)))
         with self.assertRaises(hyle.Error):
             scene.build()
         scene = self.scene()

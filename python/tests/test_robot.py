@@ -164,6 +164,31 @@ class Robot(unittest.TestCase):
             loads.append(simulation.joint_torques[0, 2])
         self.assertAlmostEqual(np.mean(loads) - empty, 2.0 * 9.81 + weight, delta=0.05 * weight)
 
+    def test_lifting_water_with_soft_body(self):
+        """The arm carries the cup, the water and a soft cube in it."""
+        cell, half = self.cell(1), 0.05
+        cell.scene.set_soft(hyle.box((-half, -half, WALL), (half, half, WALL + 2 * half)), 3.0e4, 1500.0, 0.45, friction=0.5)
+        simulation = cell.build()
+        liquid = simulation.liquid
+        weight = 9.81 * DP ** 3 * (1000 * liquid.fluid.particles_per_env + 1500 * liquid.soft.particles_per_env)
+        down = np.diag([1.0, -1.0, -1.0])
+        simulation.set_joint_positions(simulation.inverse_kinematics((0, 0, 0.24), down)[0])
+        simulation.step(0.3)
+        empty = simulation.joint_torques[0, 2]
+        simulation.set_gripper(1.0)
+        simulation.step(0.4)
+        for lifted in np.linspace(0.0, 0.1, 11)[1:]:
+            simulation.set_joint_targets(simulation.inverse_kinematics((0, 0, 0.24 + lifted), down)[0])
+            simulation.step(0.04)
+        simulation.step(0.4)
+        loads = []
+        for _ in range(20):
+            simulation.step(0.02)
+            loads.append(simulation.joint_torques[0, 2])
+        self.assertAlmostEqual(np.mean(loads) - empty, 2.0 * 9.81 + weight, delta=0.05 * weight)
+        _, positions = simulation.snapshot()
+        self.assertEqual(len(positions), liquid.fluid.particles_per_env + simulation.soft_particles)
+
     def test_lifting_soft_body(self):
         """The fingers hold a soft cube by friction, and the arm carries its weight."""
         size, density = 0.12, 200.0

@@ -38,7 +38,8 @@ namespace SPH
  * @brief Elastic contact with damping and static friction, e.g. for tools which press or grip a soft body.
  * @details Each particle at the surface of the soft body is a sphere, whose radius is its initial distance from the surface.
  * The pressure depends on the overlap of this sphere with the shape of the rigid component, whose signed distance is saved
- * on a mesh with the spacing of the particles, so that the force is continuous also at edges.
+ * on a mesh with half of the spacing of the particles, so that the force is continuous also at edges.
+ * With a coarser one, particles in concave edges, e.g. between the bottom and the wall of a container, would be pushed away.
  * The stiffness is that of the soft body over one spacing for a small overlap, and increases with it, so that tools do not
  * get through the surface. This is stable with the acoustic time step of the soft body.
  * The friction is that of Coulomb. Without sliding, it is given by a spring, whose elongation is saved for each
@@ -137,30 +138,36 @@ class EnvironmentSoftContactCK : public BaseDynamics<void>
     void createMeshes(const StdVec<Shape *> &shapes)
     {
         StdVec<DistanceMesh> meshes;
-        StdVec<Real> distances;
+        UnsignedInt total = 0;
         for (Shape *shape : shapes)
         {
             BoundingBoxd bounds = shape->getBounds();
             DistanceMesh mesh;
-            mesh.spacing_ = spacing_;
-            mesh.begin_ = distances.size();
-            mesh.lower_ = upgradeToVec3d(bounds.lower_) - Vec3d::Constant(Real(2) * spacing_);
-            const Vec3d size = upgradeToVec3d(bounds.upper_) + Vec3d::Constant(Real(2) * spacing_) - mesh.lower_;
+            mesh.spacing_ = Real(0.5) * spacing_;
+            mesh.begin_ = total;
+            mesh.lower_ = upgradeToVec3d(bounds.lower_) - Vec3d::Constant(Real(1.5) * spacing_);
+            const Vec3d size = upgradeToVec3d(bounds.upper_) + Vec3d::Constant(Real(1.5) * spacing_) - mesh.lower_;
             for (int d = 0; d != 3; ++d)
-                mesh.size_[d] = UnsignedInt(std::ceil(size[d] / spacing_ - Real(1.0e-3))) + 1;
-            for (UnsignedInt x = 0; x != mesh.size_[0]; ++x)
-                for (UnsignedInt y = 0; y != mesh.size_[1]; ++y)
-                    for (UnsignedInt z = 0; z != mesh.size_[2]; ++z)
-                    {
-                        const Vecd position = degradeToVecd(Vec3d(mesh.lower_ + spacing_ * Vec3d(x, y, z)));
-                        distances.push_back(shape->findSignedDistance(position));
-                    }
+                mesh.size_[d] = UnsignedInt(std::ceil(size[d] / mesh.spacing_ - Real(1.0e-3))) + 1;
+            total += mesh.size_[0] * mesh.size_[1] * mesh.size_[2];
             meshes.push_back(mesh);
         }
         dv_meshes_ = makeUnique<DiscreteVariable<DistanceMesh>>("DistanceMeshes", meshes.size(), [&](UnsignedInt n)
                                                                 { return meshes[n]; });
-        dv_distances_ = makeUnique<DiscreteVariable<Real>>("Distances", distances.size(), [&](UnsignedInt n)
-                                                           { return distances[n]; });
+        dv_distances_ = makeUnique<DiscreteVariable<Real>>("Distances", total);
+        Real *distances = dv_distances_->Data();
+        for (size_t c = 0; c != shapes.size(); ++c)
+        {
+            const DistanceMesh &mesh = meshes[c];
+            Shape *shape = shapes[c];
+            generic_for(ParallelPolicy{}, IndexRange(0, mesh.size_[0] * mesh.size_[1] * mesh.size_[2]),
+                        [&, shape](size_t n)
+                        {
+                            const Vec3d node(Real(n / mesh.size_[2] / mesh.size_[1]), Real(n / mesh.size_[2] % mesh.size_[1]),
+                                             Real(n % mesh.size_[2]));
+                            distances[mesh.begin_ + n] = shape->findSignedDistance(degradeToVecd(Vec3d(mesh.lower_ + mesh.spacing_ * node)));
+                        });
+        }
     };
 
     void scaleAverage(Real factor)

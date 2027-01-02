@@ -298,9 +298,12 @@ class RobotSimulation:
         self.num_envs = self.liquid.num_envs
         self.data = [mujoco.MjData(self.model) for _ in range(self.num_envs)]
         self.is_soft = cell.scene._description.has_soft_body
-        #: The particles of the liquid, the granular material or the soft body
-        self.particles = self.liquid.soft if self.is_soft else self.liquid.medium
-        self.particle_color = drawing.SOFT if self.is_soft else drawing.SAND if self.liquid.is_granular else drawing.WATER
+        self.has_medium = "fluid" in self.liquid._simulation.body_names
+        #: The particles of the liquid, the granular material or, if there is no liquid, of the soft body
+        self.particles = self.liquid.medium if self.has_medium else self.liquid.soft
+        #: The number of those of a soft body in a liquid, which are added to the others for drawing
+        self.soft_particles = self.liquid.soft.particles_per_env if self.is_soft and self.has_medium else 0
+        self.particle_color = drawing.SOFT if not self.has_medium else drawing.SAND if self.liquid.is_granular else drawing.WATER
         self._renderer = None
         self._pool = ThreadPoolExecutor(min(self.num_envs, os.cpu_count() or 1, 32))
 
@@ -477,8 +480,9 @@ class RobotSimulation:
 
     def _exchange(self):
         liquid, solid = self.liquid, self._solid
-        forces, torques = (liquid.soft_forces, liquid.soft_torques) if self.is_soft else (liquid.forces, liquid.torques)
-        forces, torques = forces.numpy()[:, solid], torques.numpy()[:, solid]
+        names = ["forces", "torques"] * self.has_medium + ["soft_forces", "soft_torques"] * self.is_soft
+        values = [getattr(liquid, name).numpy()[:, solid] for name in names]
+        forces, torques = sum(values[0::2]), sum(values[1::2])
         positions = self._center + liquid.translations.numpy()[:, solid]
         rotations = liquid.rotations.numpy()[:, solid].astype(float)
 
@@ -564,6 +568,8 @@ class RobotSimulation:
         positions = self.particles.ordered("Position").numpy()[env]
         if "Active" in self.particles.names:
             positions = positions[self.particles.ordered("Active").numpy()[env] > 0]
+        if self.soft_particles:
+            positions = np.concatenate((positions, self.liquid.soft.ordered("Position").numpy()[env]))
         return self.data[env].qpos.copy(), positions.astype(np.float32)
 
     def render(self, env=0, camera=None, width=640, height=480):
@@ -574,5 +580,6 @@ class RobotSimulation:
         if self._renderer is None or (self._renderer.width, self._renderer.height) != (width, height):
             if self._renderer is not None:
                 self._renderer.close()
-            self._renderer = drawing.create_renderer(self.model, self.particles.particles_per_env, width, height)
-        return drawing.draw(self._renderer, self.model, self.data[env], self.snapshot(env)[1], self.liquid.spacing, camera, self.particle_color)
+            self._renderer = drawing.create_renderer(self.model, self.particles.particles_per_env + self.soft_particles, width, height)
+        return drawing.draw(self._renderer, self.model, self.data[env], self.snapshot(env)[1], self.liquid.spacing, camera, self.particle_color,
+                            self.soft_particles)
