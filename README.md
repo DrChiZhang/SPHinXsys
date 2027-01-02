@@ -37,7 +37,8 @@ The project is under development. The Python interface covers liquids, granular 
 | Contact and joints (fixed, hinge, slider, ball) | yes | yes |
 | Inlets and outlets | yes | yes |
 | Forces and torques of the material on solids | yes | yes |
-| Elastic and plastic solids | – | yes |
+| Elastic soft bodies, pressed and gripped by rigid ones | yes | yes |
+| Plastic solids | – | yes |
 | Dry granular materials such as sand, as a continuum | yes | yes |
 | Shells, muscles, heat and mass transfer | – | yes, partly on the CPU only |
 | Robot arms and grippers, simple images, computed by MuJoCo | yes | – |
@@ -51,7 +52,7 @@ What this means for the tasks we aim at:
 | Stirring | example in Python, forces not compared with experiments |
 | Underwater and floating objects | possible in Python, but floating objects are damped too much |
 | Scooping granular materials | example with a robot, the force on the tool is not compared with experiments |
-| Handling soft tissue | C++ only, no robot tool yet |
+| Handling soft tissue | pressing and gripping with a robot, elastic material only, no cutting, not yet with a liquid |
 
 ## Robots
 
@@ -60,7 +61,12 @@ What this means for the tasks we aim at:
 *Franka Panda, Franka FR3 and UR5e with the Franka hand or the Robotiq 2F-85. The cup is held by friction, and the arm feels the
 weight of the water. From [python/examples/robot_pouring.py](python/examples/robot_pouring.py).*
 
-`hyle.robot` connects the liquid or the sand with [MuJoCo](https://github.com/google-deepmind/mujoco), which computes the robot and the
+![Robots grip a soft cube and press a probe into a soft pad](assets/robot_soft.png)
+
+*A soft cube is held by friction, and a probe is pressed into a pad as soft as tissue. From
+[python/examples/robot_soft.py](python/examples/robot_soft.py).*
+
+`hyle.robot` connects the liquid, the sand or the soft body with [MuJoCo](https://github.com/google-deepmind/mujoco), which computes the robot and the
 contact with the objects. Arms and grippers are chosen by name, and other ones are added with a few lines. MuJoCo is optional.
 
 `hyle.recording` records episodes with the states and the images of several cameras, the actions, what was reached, and the result,
@@ -131,6 +137,7 @@ four environments (1872 particles of water in each) took 15 892 steps and 5.7 s 
 |---|---|---|
 | Dam break with an obstacle, [SPHERIC test 2](https://www.spheric-sph.org/tests/test-02) | water heights within 2 to 4 cm (initially 55 cm), pressures 2 to 4 s after the start within 4 to 9 % | peaks of impact pressures; pressure near the ground shortly after the impact, 33 to 39 % too high |
 | Heave decay of a floating sphere, [Kramer et al. 2021](https://www.mdpi.com/1996-1073/14/2/269) | period within 5 % | amplitude: the first trough is 16 to 24 % too small, at every resolution |
+| Compression and indentation of a soft body, analytical | force for compression within 2 %, on a sphere pressed into a layer within 8 %, with 32 particles across the height | with 10 particles, indentation forces are 10 to 37 % too small, most for the smallest depth |
 | Buoyancy of a submerged box, analytical | within 0.7 % with 16 particles across its thickness | 9 % too high with 4 particles |
 
 Water at rest also keeps a velocity of some cm/s. We recommend solving these problems before training on
@@ -142,7 +149,7 @@ The scripts are in [python/validation](python/validation). All open problems are
 
 1. Correct the damping of floating objects and the motion of water at rest.
 2. Compare forces on tools with experiments.
-3. Bring elastic soft bodies to the batched Python interface, and add robot tasks with them: pressing and gripping.
+3. Soft bodies in contact with a liquid.
 
 ## Differences from SPHinXsys
 
