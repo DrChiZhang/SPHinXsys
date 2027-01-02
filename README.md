@@ -137,6 +137,7 @@ four environments (1872 particles of water in each) took 15 892 steps and 5.7 s 
 |---|---|---|
 | Dam break with an obstacle, [SPHERIC test 2](https://www.spheric-sph.org/tests/test-02) | water heights within 2 to 4 cm (initially 55 cm), pressures 2 to 4 s after the start within 4 to 9 % | peaks of impact pressures; pressure near the ground shortly after the impact, 33 to 39 % too high |
 | Heave decay of a floating sphere, [Kramer et al. 2021](https://www.mdpi.com/1996-1073/14/2/269) | period within 5 % | amplitude: the first trough is 16 to 24 % too small, at every resolution |
+| Forced heave of a sphere, potential flow | added mass up to 16 % too large | damping: coefficient 0.5 instead of 0 for a submerged sphere, increasing with the depth, and 0.36 instead of 0.24 for a floating one, at every resolution |
 | Compression and indentation of a soft body, analytical | force for compression within 2 %, on a sphere pressed into a layer about 5 %, with 32 particles across the height | with 10 particles, indentation forces are 6 to 7 % too small, and 17 % for the smallest depth |
 | Soft cubes floating in water and a soft layer below water, analytical | submerged part of the volume within 0.02 with 20 particles across the height | with 10 particles, the submerged part is 0.04 to 0.06 too small; the layer is compressed 22 % too much, and still 11 % with 20 |
 | Buoyancy of a submerged box, analytical | within 0.7 % with 16 particles across its thickness | 9 % too high with 4 particles |
@@ -148,7 +149,7 @@ The scripts are in [python/validation](python/validation). All open problems are
 
 ## Next steps
 
-1. Correct the damping of floating objects and the motion of water at rest.
+1. Correct the damping of moving objects, caused by the computation of the forces on solids, and the motion of water at rest.
 2. Compare forces on tools with experiments.
 3. Gripping soft bodies under water, where a thin film of water between the surfaces is not resolved.
 
