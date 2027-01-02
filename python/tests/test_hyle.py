@@ -244,6 +244,36 @@ class Simulation(unittest.TestCase):
         with self.assertRaisesRegex(hyle.Error, "forces=True"):
             dambreak(1).forces
 
+    def test_pressure_on_thin_wall(self):
+        """With a single layer of particles between the water and the air."""
+        scene = hyle.Scene(-WALL * np.ones(3), (1 + WALL,) * 3, DP, gravity=(0, 0, -1), forces=True)
+        scene.set_fluid(hyle.box((0, 0, 0), (0.5, 1, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
+        scene.add_solid("tank", tank((1, 1, 1)))
+        scene.add_solid("plate", hyle.box((0.5, 0, 0), (0.5 + DP, 1, 1)), moving=True)
+        simulation = scene.build()
+        simulation.step(1.5)
+        simulation.step(2.5)
+        self.assertAlmostEqual(simulation.forces.numpy()[0, 1, 0] / (0.5 * 0.5**2), 1, delta=0.1)
+
+    def test_resistance_of_slow_solid(self):
+        """It is nearly zero. The pair force, which is the opposite of that on the water, increases with the pressure."""
+        scene = hyle.Scene(-WALL * np.ones(3), (1 + WALL,) * 3, DP, gravity=(0, 0, -1), forces=True)
+        scene.set_fluid(hyle.box((0, 0, 0), (1, 1, 0.8)), density=1.0, max_speed=1.5, viscosity=0.001)
+        scene.add_solid("tank", tank((1, 1, 1)))
+        scene.add_solid("block", hyle.box((0.2, 0.35, 0.1), (0.4, 0.65, 0.3)), moving=True)
+        simulation = scene.build()
+        simulation.step(2.0)
+        simulation.set_velocity("block", (0.05, 0, 0))
+        simulation.step(1.0)
+        block = simulation.solids.ordered("ComponentID").numpy()[0] == 1
+        resistance, pair_resistance = [], []
+        for _ in range(40):
+            simulation.step(0.1)
+            resistance.append(-simulation.forces.numpy()[0, 1, 0])
+            pair_resistance.append(-sum(simulation.solids.ordered("PressureForce" + name).numpy()[0, block, 0].sum()
+                                        for name in ("FromFluid", "Difference")))
+        self.assertLess(abs(np.mean(resistance)), 0.4 * np.mean(pair_resistance))
+
     def test_floating_solid(self):
         scene = hyle.Scene(-WALL * np.ones(3), (1.2 + WALL, 1.2 + WALL, 1 + WALL), DP, num_envs=3, gravity=(0, 0, -1))
         scene.set_fluid(hyle.box((0, 0, 0), (1.2, 1.2, 0.5)), density=1.0, max_speed=1.5, viscosity=0.01)
