@@ -8,7 +8,7 @@ import sys
 import mujoco
 import numpy as np
 
-WATER, SAND = (0.16, 0.47, 0.84, 1.0), (0.80, 0.64, 0.40, 1.0)
+WATER, SAND, SOFT = (0.16, 0.47, 0.84, 1.0), (0.80, 0.64, 0.40, 1.0), (0.90, 0.52, 0.50, 1.0)
 
 
 def create_renderer(model, particles, width, height):

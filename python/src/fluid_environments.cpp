@@ -139,6 +139,7 @@ const SceneDescription &checkScene(const SceneDescription &scene)
         require(soft.density > 0.0 && soft.youngs_modulus > 0.0, "the density and Young's modulus of the soft body have to be positive");
         require(soft.poisson_ratio >= 0.0 && soft.poisson_ratio < 0.5, "the Poisson ratio has to be between 0 and 0.5");
         require(soft.friction >= 0.0, "the friction must not be negative");
+        require(soft.damping >= 0.0 && soft.damping <= 1.0, "the damping has to be between 0 and 1");
     }
     require(!scene.solids.empty(), "the scene has no solid");
     require(scene.density > 0.0 && scene.max_speed > 0.0, "the density and the maximum speed have to be positive");
@@ -444,6 +445,8 @@ class SoftBodyDynamics
 {
     using Material = NeoHookeanSolid;
     static constexpr Real acoustic_cfl_ = 0.5;
+    static constexpr size_t steps_between_corrections_ = 20; /**< of the deformation gradient */
+    size_t steps_ = 0;
 
     SolidBody &withParticles(SolidBody &body, Environments &environments, const EnvironmentTiling &tiling,
                              SolidsShape &solids_shape, const SoftBodyDescription &description)
@@ -480,6 +483,8 @@ class SoftBodyDynamics
     InteractionDynamicsCK<Policy, LinearCorrectionMatrix<Inner<WithUpdate>>> correction_matrix_;
     InteractionDynamicsCK<Policy, solid_dynamics::StructureIntegration1stHalf<Inner<OneLevel, Material, NoKernelCorrectionCK>>> first_half_;
     InteractionDynamicsCK<Policy, solid_dynamics::StructureIntegration2ndHalf<Inner<OneLevel>>> second_half_;
+    EnvironmentDisplacementCK<Policy> displacement_;
+    InteractionDynamicsCK<Policy, EnvironmentDeformationCK<Inner<>>> deformation_;
     StateDynamics<Policy, EnvironmentGravityForceCK> gravity_;
     ReduceDynamicsCK<Policy, solid_dynamics::AcousticTimeStepCK> acoustic_dt_;
     EnvironmentReduceCK<Policy, MaximumNorm<Vecd>> maximum_speeds_;
@@ -491,8 +496,8 @@ class SoftBodyDynamics
         : friction_(description.friction),
           body_(system, makeShared<EnvironmentShape>(tiling, *description.shape), "Soft"),
           inner_(withParticles(body_, environments, tiling, solids_shape, description), ConfigType::Lagrangian),
-          correction_matrix_(inner_), first_half_(inner_), second_half_(inner_),
-          gravity_(body_, environments, gravity), acoustic_dt_(body_, acoustic_cfl_),
+          correction_matrix_(inner_), first_half_(inner_, description.damping), second_half_(inner_),
+          displacement_(body_, environments), deformation_(inner_), gravity_(body_, environments, gravity), acoustic_dt_(body_, acoustic_cfl_),
           maximum_speeds_(environments, body_, "Velocity"), average_positions_(environments, body_, "Position")
     {
         // the neighbors and the correction are those of the initial configuration
@@ -505,21 +510,17 @@ class SoftBodyDynamics
     Real SoundSpeed() { return DynamicCast<Material>(this, body_.getMatterMaterial()).ReferenceSoundSpeed(); };
     Real ReferenceTimeStep() { return acoustic_cfl_ * body_.getSPHAdaptation().MinimumSmoothingLength() / SoundSpeed(); };
 
-    void defineContact(EnvironmentMotionCK<Policy> &motion, bool is_added)
+    void defineContact(EnvironmentMotionCK<Policy> &motion, const StdVec<Shape *> &shapes, bool is_added)
     {
-        contact_ = makeUnique<EnvironmentSoftContactCK<Policy>>(body_, motion, friction_, is_added);
+        contact_ = makeUnique<EnvironmentSoftContactCK<Policy>>(body_, motion, shapes, friction_, is_added);
     };
 
-    /** The speed is the expected maximum of solids and soft body, e.g. the one of a tool. */
-    Real ContactUpdateInterval(Real reference_speed)
-    {
-        for (auto &speed : maximum_speeds_.exec())
-            reference_speed = SMAX(reference_speed, speed.first);
-        return contact_->Margin() / (Real(2) * reference_speed + TinyReal);
-    };
+    /** So that a simulation after a reset is the same as before. */
+    void startSteps() { steps_ = 0; };
 
     void firstHalf(Real dt)
     {
+        displacement_.addHalfStep(dt);
         first_half_.exec(dt);
         if (!is_any_fixed_)
             return;
@@ -530,7 +531,17 @@ class SoftBodyDynamics
                         if (is_fixed[i] != 0)
                             vel[i] = Vecd::Zero(); });
     };
-    void secondHalf(Real dt) { second_half_.exec(dt); };
+
+    void secondHalf(Real dt)
+    {
+        second_half_.exec(dt);
+        displacement_.finishStep(dt);
+        if (++steps_ % steps_between_corrections_ == 0)
+        {
+            displacement_.mergeIncrement();
+            deformation_.exec();
+        }
+    };
 };
 } // namespace
 //=================================================================================================//
@@ -723,7 +734,12 @@ class FluidEnvironments::Implementation
         if (scene_.has_forces && medium_)
             forces_ = makeUnique<Forces>(solids_, medium_->fluid_, motion_, *medium_->dynamics_);
         if (soft_)
-            soft_->defineContact(motion_, forces_ != nullptr);
+        {
+            StdVec<Shape *> shapes;
+            for (const SolidDescription &solid : scene_.solids)
+                shapes.push_back(solid.shape.get());
+            soft_->defineContact(motion_, shapes, forces_ != nullptr);
+        }
         if (is_any_free)
         {
             contact_force_ = makeUnique<EnvironmentContactCK<Policy>>(
@@ -829,15 +845,13 @@ class FluidEnvironments::Implementation
 
     void update()
     {
-        if (is_any_moving_)
+        if (is_any_moving_ && (medium_ || contact_force_))
             solid_cells_.exec();
         if (medium_)
         {
             medium_->fluid_cells_.exec();
             medium_->update_relation_.exec();
         }
-        if (soft_)
-            soft_->contact_->updateConfiguration();
         if (forces_)
             forces_->update_relation_.exec();
         if (contact_force_)
@@ -886,8 +900,8 @@ class FluidEnvironments::Implementation
         Real limit = MaxReal;
         if (medium_)
             limit = medium_->isEmpty() ? reference_acoustic_dt_ : medium_->advection_dt_.exec();
-        if (soft_)
-            limit = SMIN(limit, soft_->ContactUpdateInterval(scene_.max_speed));
+        else if (contact_force_) // the particles of its lists may move by a part of the spacing
+            limit = Real(0.15) * scene_.spacing / scene_.max_speed;
         return limit;
     };
 
@@ -928,7 +942,10 @@ class FluidEnvironments::Implementation
         if (total_contact_force_)
             total_contact_force_->startAverage();
         if (soft_)
+        {
+            soft_->startSteps();
             soft_->contact_->startAverage();
+        }
         motion_.startAverage();
 
         bool is_last = false;

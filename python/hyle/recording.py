@@ -79,7 +79,7 @@ class Recorder:
             "units": {"arm_joint": "rad", "arm_joint_velocity": "rad/s", "arm_joint_torque": "N m",
                       "hand_cmd": "closing_0_open_1_closed", "position": "m", "angle": "rad", "quaternion": "w x y z", "force": "N"},
             "cameras": {name: self._camera(name) for name in simulation.cameras},
-            "sim": {"engine": "mujoco", "granular" if simulation.liquid.is_granular else "liquid": "hyle (SPH)", "scene": scene, "render": "simple",
+            "sim": {"engine": "mujoco", "soft" if simulation.is_soft else "granular" if simulation.liquid.is_granular else "liquid": "hyle (SPH)", "scene": scene, "render": "simple",
                     "version": f"mujoco {mujoco.__version__}", "particle_spacing_m": simulation.liquid.spacing,
                     "exchange_interval_s": simulation.interval, "mujoco_timestep_s": model.opt.timestep},
             "control": {"rate_hz": rate, "action_space": action_space, "chunk_pred": chunk[0], "chunk_exec": chunk[1], "max_steps": max_steps},

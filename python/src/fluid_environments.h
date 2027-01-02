@@ -71,6 +71,7 @@ struct SoftBodyDescription
     SharedPtr<Shape> fixed; /**< the particles in it do not move, optional */
     Real density = 1000.0, youngs_modulus = 0.0, poisson_ratio = 0.45;
     Real friction = 0.5; /**< coefficient for the contact with solids */
+    Real damping = 1.0;  /**< of the deformation, from 0 to 1 */
 };
 
 /** Everything is given in the frame of one environment. */

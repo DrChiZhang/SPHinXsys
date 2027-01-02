@@ -1,4 +1,5 @@
-"""Compare a soft body with exact solutions: compression without friction, rest and sliding on a slope.
+"""Compare a soft body with exact solutions: compression without friction, indentation by a sphere,
+rest and sliding on a slope.
 
 usage: PYTHONPATH=<build folder>/python python soft_body.py [spacings for the height of the body]
 """
@@ -56,6 +57,35 @@ def compression(spacings):
         simulation.reset(state=saved)
 
 
+def indentation(spacings):
+    """A pad bonded to the floor, pressed by a sphere without friction. The equation for a finite thickness is that of
+    Dimitriadis et al., Biophysical Journal 82 (2002) 2798, for small strains."""
+    height, radius, half = 0.03, 0.015, 0.045
+    dx = height / spacings
+    scene = hyle.Scene((-half, -half, -4 * dx), (half, half, height + 3 * radius), dx, gravity=(0, 0, 0))
+    scene.add_solid("floor", hyle.box((-half, -half, -4 * dx), (half, half, 0)))
+    scene.add_solid("sphere", hyle.sphere((0, 0, height + radius), radius), moving=True)
+    size = 0.9 * half
+    scene.set_soft(hyle.box((-size, -size, 0), (size, size, height)), MODULUS, DENSITY, POISSON, friction=0,
+                   fixed=hyle.box((-size, -size, 0), (size, size, dx)))
+    simulation = scene.build()
+    a = -(1.2876 - 1.4678 * POISSON + 1.3442 * POISSON**2) / (1 - POISSON)
+    b = (0.6387 - 1.0277 * POISSON + 1.5164 * POISSON**2) / (1 - POISSON)
+    print("indentation by a sphere: depth / thickness, force (N), force / that of the equation")
+    for depth in (0.001, 0.002, 0.003, 0.004):
+        simulation.set_velocity("sphere", (0, 0, -0.01))
+        simulation.step(0.1)
+        simulation.set_velocity("sphere", (0, 0, 0))
+        simulation.step(0.05)
+        simulation.step(0.02)
+        x = np.sqrt(radius * depth) / height
+        factor = (1 - 2 * a * x / np.pi + 4 * a**2 * x**2 / np.pi**2 - 8 / np.pi**3 * (a**3 + 4 * np.pi**2 * b / 15) * x**3
+                  + 16 * a / np.pi**4 * (a**3 + 3 * np.pi**2 * b / 5) * x**4)
+        exact = 4 / 3 * MODULUS / (1 - POISSON**2) * np.sqrt(radius) * depth**1.5 * factor
+        force = simulation.soft_forces.numpy()[0, 1, 2]
+        print(f"  {depth / height:.3f} {force:.3f} {force / exact:.3f}", flush=True)
+
+
 def slope(spacings, friction=0.5):
     angles = np.radians([0, 20, 25, 30, 35, 45])
     dx, wall = SIZE / spacings, 4 * SIZE / spacings
@@ -79,4 +109,5 @@ def slope(spacings, friction=0.5):
 if __name__ == "__main__":
     resolution = int(sys.argv[1]) if len(sys.argv) > 1 else 20
     compression(resolution)
+    indentation(resolution)
     slope(resolution)

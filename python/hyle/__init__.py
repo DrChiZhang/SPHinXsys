@@ -74,15 +74,19 @@ class Scene:
         self._description.cohesion = cohesion
         self._description.poisson_ratio = poisson_ratio
 
-    def set_soft(self, shape, youngs_modulus, density=1000.0, poisson_ratio=0.45, friction=0.5, fixed=None, max_speed=None):
+    def set_soft(self, shape, youngs_modulus, density=1000.0, poisson_ratio=0.45, friction=0.5, fixed=None, max_speed=None,
+                 damping=1.0):
         """An elastic body with large deformation (Neo-Hookean), e.g. tissue or rubber, one in each environment.
 
         It has contact with the solids, with static and sliding friction given by the coefficient ``friction``, but not with
         itself. It must not overlap with them at the beginning. The particles in the shape ``fixed`` do not move.
         The time steps are given by the speed of sound in the body, which increases with the stiffness (Pa) and
         when the Poisson ratio approaches 0.5. ``max_speed`` is the largest expected speed of the solids, by default 1.
+        ``damping`` from 0 to 1 is that of the deformation. It is like a viscosity which is proportional to the spacing and to the
+        speed of sound, and has no influence on the forces at rest. With a small one, surfaces vibrate when they slide slowly.
+        Local compressions of more than about 60%, which also sharp edges of tools cause, can make the simulation diverge.
         A soft body together with a liquid or a granular material is not possible yet."""
-        self._description.set_soft_body(shape, fixed, density, youngs_modulus, poisson_ratio, friction)
+        self._description.set_soft_body(shape, fixed, density, youngs_modulus, poisson_ratio, friction, damping)
         if max_speed is not None:
             self._description.max_speed = max_speed
 

@@ -750,14 +750,24 @@ class Soft(unittest.TestCase):
         np.testing.assert_allclose(positions[2].min(axis=0), (-0.018, -0.018, 0.002), atol=1.0e-5)
         self.assertEqual(np.abs(simulation.soft.ordered("Velocity").numpy()[2]).max(), 0.0)
 
+    def test_rest(self):
+        """A cube at rest does not creep, also not in environments far from the origin and with single precision."""
+        simulation = self.scene(num_envs=16).build()
+        simulation.step(0.5)
+        start = simulation.soft.ordered("LocalPosition").numpy().copy()
+        simulation.step(1.5)
+        moved = np.abs(simulation.soft.ordered("LocalPosition").numpy() - start).max(axis=(1, 2))
+        self.assertLess(moved.max(), 5.0e-6)
+
     def test_grip(self):
-        """Two plates press the cube, lift it and hold it, if the friction is sufficient."""
+        """Two plates press the cube, lift it and hold it, if the friction is sufficient.
+        They cover the sides, as edges would also hold the cube without friction."""
         half, wall = self.SIZE / 2, 4 * self.DX
-        for friction, is_held in ((0.5, True), (0.05, False)):
+        for friction, is_held in ((0.5, True), (0.02, False)):
             scene = self.scene(friction=friction)
             for name, side in (("left", -1), ("right", 1)):
                 inner, outer = side * half, side * (half + wall)
-                scene.add_solid(name, hyle.box((min(inner, outer), -half, 0.01), (max(inner, outer), half, 0.03)), moving=True)
+                scene.add_solid(name, hyle.box((min(inner, outer), -half - 0.01, 0.004), (max(inner, outer), half + 0.01, 0.06)), moving=True)
             simulation = scene.build()
             for duration, closing, lifting in ((0.1, 0.02, 0), (0.2, 0, 0.15), (0.3, 0, 0)):
                 simulation.set_velocity("left", (closing, 0, lifting))

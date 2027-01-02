@@ -1,7 +1,8 @@
 """Robots handling the solids of a scene, computed by MuJoCo, one robot in each environment.
 
-MuJoCo computes the robot, the objects and the contact between them, and :mod:`hyle` the liquid or the granular material, both called liquid here. The objects are in both:
-in the liquid they follow the motion computed by MuJoCo, where the forces of the liquid act on them.
+MuJoCo computes the robot, the objects and the contact between them, and :mod:`hyle` the liquid, the granular material or the soft body,
+all called liquid here. The objects are in both: in the liquid they follow the motion computed by MuJoCo, where the forces of the liquid
+act on them. The same is done for the fingers of the gripper, if they are added by :meth:`Cell.add_fingers` to touch a soft body.
 Arms and grippers are exchanged by their names, see ``ARMS`` and ``GRIPPERS``, or by giving an :class:`Arm` or a :class:`Gripper`.
 
 Requires the package mujoco, and for the models a copy of https://github.com/google-deepmind/mujoco_menagerie,
@@ -16,7 +17,7 @@ from operator import add
 import mujoco
 import numpy as np
 
-from . import Error, box, cylinder, drawing
+from . import Error, box, cylinder, drawing, sphere
 
 
 class UnreachableError(Error):
@@ -37,13 +38,22 @@ class Arm:
 
 
 @dataclass(frozen=True)
+class Finger:
+    """The part of a finger which touches soft bodies: a box with the corners ``lower`` and ``upper`` in the frame of ``body``."""
+    body: str
+    lower: tuple
+    upper: tuple
+
+
+@dataclass(frozen=True)
 class Gripper:
     """Has one actuator with the controls ``open`` and ``closed``.
 
     ``grasp_position`` is the point between the fingers in the frame of the body ``root``, in which z is the
     direction of the approach. The fingers move along y after a rotation about z by ``grasp_angle``.
     ``mount`` is the angle about z with which the gripper is fixed to the arm.
-    ``stiffness`` multiplies the gain of the actuator, if the force given in the file is too small."""
+    ``stiffness`` multiplies the gain of the actuator, if the force given in the file is too small.
+    ``fingers`` are only required for :meth:`Cell.add_fingers`."""
     file: str
     root: str
     open: float
@@ -52,6 +62,7 @@ class Gripper:
     grasp_angle: float = 0.0
     mount: float = 0.0
     stiffness: float = 1.0
+    fingers: tuple = ()
 
 
 ARMS = {
@@ -61,8 +72,10 @@ ARMS = {
 }
 GRIPPERS = {
     # the force of the real hand is up to 70 N, the one in the file only 3 N
-    "panda_hand": Gripper("franka_emika_panda/hand.xml", "hand", 255, 0, (0, 0, 0.1034), mount=-0.7854, stiffness=15),
-    "robotiq_2f85": Gripper("robotiq_2f85/2f85.xml", "base_mount", 0, 255, (0, 0, 0.1489), grasp_angle=1.5708),
+    "panda_hand": Gripper("franka_emika_panda/hand.xml", "hand", 255, 0, (0, 0, 0.1034), mount=-0.7854, stiffness=15,
+                          fingers=tuple(Finger(name, (-0.009, 0.0, 0.020), (0.009, 0.012, 0.054)) for name in ("left_finger", "right_finger"))),
+    "robotiq_2f85": Gripper("robotiq_2f85/2f85.xml", "base_mount", 0, 255, (0, 0, 0.1489), grasp_angle=1.5708,
+                            fingers=tuple(Finger(name, (-0.011, -0.0066, 0.0), (0.011, 0.0054, 0.0375)) for name in ("left_pad", "right_pad"))),
 }
 
 
@@ -97,6 +110,21 @@ class Cylinder:
     def geom(self, center):
         ends = np.concatenate((np.subtract(self.start, center), np.subtract(self.end, center)))
         return {"type": mujoco.mjtGeom.mjGEOM_CYLINDER, "fromto": ends, "size": [self.radius, 0, 0]}
+
+
+@dataclass(frozen=True)
+class Sphere:
+    center: tuple
+    radius: float
+
+    def shape(self):
+        return sphere(self.center, self.radius)
+
+    def volume(self):
+        return float(4 / 3 * np.pi * self.radius ** 3)
+
+    def geom(self, center):
+        return {"type": mujoco.mjtGeom.mjGEOM_SPHERE, "pos": np.subtract(self.center, center), "size": [self.radius, 0, 0]}
 
 
 def open_box(lower, upper, wall):
@@ -135,6 +163,7 @@ class Cell:
         if not models:
             raise Error("the folder of the robot models has to be given by models or HYLE_ROBOT_MODELS")
         self._objects = {}
+        self._fingers = {}
         self._cameras = []
         self.spec = mujoco.MjSpec()
         option = self.spec.option
@@ -187,7 +216,7 @@ class Cell:
     def add_object(self, name, parts, mass=None, friction=1.0, color=(0.6, 0.6, 0.65, 1.0), liquid=True, **options):
         """A solid in the liquid and in MuJoCo. It can be moved by the robot if a ``mass`` is given, otherwise it is fixed.
 
-        ``parts`` are instances of :class:`Box` and :class:`Cylinder`, which should not overlap.
+        ``parts`` are instances of :class:`Box`, :class:`Cylinder` and :class:`Sphere`, which should not overlap.
         ``liquid=False`` is for fixed objects which the liquid does not reach, to save time."""
         if not liquid and mass is not None:
             raise Error(f"object '{name}' can only be moved with liquid=True")
@@ -202,6 +231,27 @@ class Cell:
         if mass is not None:
             body.add_freejoint(name=name)
             self._objects[name] = center
+
+    def add_fingers(self):
+        """The fingers of the gripper touch the soft body, whose forces act on them. Returns their names in the scene.
+
+        In the scene, they are boxes which are at the beginning below the upper bound, where there has to be free space."""
+        if not self.scene._description.has_soft_body:
+            raise Error("the fingers can only be added after a soft body, by Scene.set_soft")
+        if not self.gripper.fingers:
+            raise Error(f"{self.gripper.file}: the boxes of the fingers are not given")
+        (lower, upper), spacing = (np.array(corner, float) for corner in self.scene._description.bounds), self.scene._description.spacing
+        start = lower.copy()
+        for finger in self.gripper.fingers:
+            size = np.subtract(finger.upper, finger.lower)
+            if size.min() < 3 * spacing:
+                raise Error(f"a finger needs a thickness of 3 spacings, but is only {size.min()} thick")
+            start[2] = lower[2] + np.floor((upper[2] - lower[2] - size[2]) / spacing + 1.0e-6) * spacing
+            name = "finger_" + finger.body
+            self.scene.add_solid(name, box(start, start + size), moving=True, center=start + 0.5 * size)
+            self._fingers[name] = ("robot/gripper/" + finger.body, 0.5 * np.add(finger.lower, finger.upper), start + 0.5 * size)
+            start[0] += np.ceil(size[0] / spacing + 4) * spacing
+        return list(self._fingers)
 
     def add_camera(self, name, position, target, fovy=45.0, up=(0.0, 0.0, 1.0), on_gripper=False):
         """A camera at ``position`` looking at ``target``, in the frame of the environment or, with ``on_gripper``, in the
@@ -222,10 +272,11 @@ class Cell:
         self._cameras.append(name)
 
     def build(self, interval=None):
-        """``interval`` is the time after which the motion and the forces are exchanged, by default 10 ms for a liquid and 4 ms
-        for a granular material. With a longer one, a light tool which is pushed into sand begins to oscillate."""
+        """``interval`` is the time after which the motion and the forces are exchanged, by default 10 ms for a liquid, 4 ms
+        for a granular material and 2 ms for a soft body. With a longer one, a light tool which is pushed into sand begins to oscillate."""
         if interval is None:
-            interval = 0.004 if self.scene._description.is_granular else 0.01
+            description = self.scene._description
+            interval = 0.002 if description.has_soft_body else 0.004 if description.is_granular else 0.01
         return RobotSimulation(self, interval)
 
 
@@ -237,8 +288,8 @@ class RobotSimulation:
         self.cell = cell
         self.objects, self.cameras = list(cell._objects), list(cell._cameras)
         self.arm_joints = list(cell._joints)
-        if not self.objects:
-            raise Error("there is no object which can be moved by the robot")
+        if not self.objects and not cell._fingers:
+            raise Error("there is no object which can be moved by the robot, and the fingers do not touch the liquid")
         self.model = cell.spec.compile()
         self.substeps = max(1, round(interval / self.model.opt.timestep))
         self.interval = self.substeps * self.model.opt.timestep
@@ -246,7 +297,10 @@ class RobotSimulation:
         self.liquid = cell.scene.build()
         self.num_envs = self.liquid.num_envs
         self.data = [mujoco.MjData(self.model) for _ in range(self.num_envs)]
-        self.particle_color = drawing.SAND if self.liquid.is_granular else drawing.WATER
+        self.is_soft = cell.scene._description.has_soft_body
+        #: The particles of the liquid, the granular material or the soft body
+        self.particles = self.liquid.soft if self.is_soft else self.liquid.medium
+        self.particle_color = drawing.SOFT if self.is_soft else drawing.SAND if self.liquid.is_granular else drawing.WATER
         self._renderer = None
         self._pool = ThreadPoolExecutor(min(self.num_envs, os.cpu_count() or 1, 32))
 
@@ -261,8 +315,13 @@ class RobotSimulation:
         model.actuator_biasprm[self._grip] *= cell.gripper.stiffness
         self._site = model.site("robot/gripper/grasp").id
         self._body = np.array([model.body(name).id for name in self.objects])
-        self._solid = np.array([self.liquid.solid_names.index(name) for name in self.objects])
-        self._center = np.array([cell._objects[name] for name in self.objects])
+        # Objects and fingers in the liquid: the index there, the initial center, the body of MuJoCo and the center in its frame
+        coupled = [(name, center, name, np.zeros(3)) for name, center in cell._objects.items()]
+        coupled += [(name, center, body, offset) for name, (body, offset, center) in cell._fingers.items()]
+        self._solid = np.array([self.liquid.solid_names.index(name) for name, _, _, _ in coupled])
+        self._center = np.array([center for _, center, _, _ in coupled])
+        self._coupled_body = np.array([model.body(body).id for _, _, body, _ in coupled])
+        self._offset = np.array([offset for _, _, _, offset in coupled])
         self._home = np.array(cell.arm.home, float)
         self._open, self._closed = cell.gripper.open, cell.gripper.closed
         initial = self.data[0]
@@ -287,6 +346,21 @@ class RobotSimulation:
         for env in envs:
             mujoco.mj_setState(self.model, self.data[env], self._state, mujoco.mjtState.mjSTATE_INTEGRATION)
             mujoco.mj_forward(self.model, self.data[env])
+        self._place_solids(envs)
+
+    def _solid_poses(self, data):
+        """Centers and rotations of the objects and the fingers in the liquid"""
+        matrices = data.xmat[self._coupled_body].reshape(-1, 3, 3).copy()
+        return data.xpos[self._coupled_body] + np.einsum("kij,kj->ki", matrices, self._offset), matrices
+
+    def _place_solids(self, envs):
+        """Without a motion between the positions before and after"""
+        translations, rotations = self.liquid.translations.numpy(), self.liquid.rotations.numpy()
+        for env in envs:
+            positions, rotations[env, self._solid] = self._solid_poses(self.data[env])
+            translations[env, self._solid] = positions - self._center
+        self.liquid.translations.assign(translations)
+        self.liquid.rotations.assign(rotations)
 
     def reset(self, envs=None):
         envs = list(range(self.num_envs)) if envs is None else np.atleast_1d(envs).tolist()
@@ -307,11 +381,13 @@ class RobotSimulation:
     def set_joint_positions(self, positions, envs=None):
         """Put the arms in this position at rest, and keep them there. Not to be used when an object is grasped."""
         positions = np.broadcast_to(positions, (self.num_envs, len(self._ctrl)))
-        for env in range(self.num_envs) if envs is None else np.atleast_1d(envs).tolist():
+        envs = list(range(self.num_envs)) if envs is None else np.atleast_1d(envs).tolist()
+        for env in envs:
             data = self.data[env]
             data.qpos[self._qpos] = data.ctrl[self._ctrl] = positions[env]
             data.qvel[self._qvel] = 0.0
             mujoco.mj_forward(self.model, data)
+        self._place_solids(envs)
 
     def inverse_kinematics(self, positions, rotations, start=None):
         """Joint positions for given poses of the grasp frame, whose z axis is the direction of the approach
@@ -327,15 +403,16 @@ class RobotSimulation:
         """Joint positions, (times, environments, joints), for a path of the grasp frame, (times, environments, 3) and (..., 3, 3).
 
         The first pose can often be reached in several ways, of which some run into the limits of the joints later.
-        The path is tried from ``starts`` positions around the home of the arm, and that with the slowest joints is taken.
+        The path is tried from ``starts`` positions around the home of the arm, and that with the slowest joints is taken,
+        of those on which the links of the arm do not touch anything. The gripper, which has to touch objects, is not checked.
         :class:`UnreachableError` is raised if there is none, or none without a change of a joint by more than
-        ``largest_change`` from one time to the next. The collision with objects is not checked."""
+        ``largest_change`` from one time to the next."""
         positions, rotations = np.asarray(positions, float), np.asarray(rotations, float)
         offsets = np.random.default_rng(0).uniform(-1.0, 1.0, (starts, len(self._home)))
         offsets[0] = 0.0
 
         def solve(env):
-            data, best, smallest, reached = mujoco.MjData(self.model), None, largest_change, 0
+            data, best, smallest, reached, collision = mujoco.MjData(self.model), None, largest_change, 0, None
             for offset in offsets:
                 joints, path = np.clip(self._home + offset, self._range[:, 0], self._range[:, 1]), []
                 for position, matrix in zip(positions[:, env], rotations[:, env]):
@@ -347,15 +424,32 @@ class RobotSimulation:
                 if len(path) == len(positions):
                     change = np.abs(np.diff(path, axis=0)).max() if len(path) > 1 else 0.0
                     if change < smallest:
-                        best, smallest = path, change
-            return best, reached
+                        touched = self._find_collision(data, path)
+                        if touched is None:
+                            best, smallest = path, change
+                        collision = collision or touched
+            return best, reached, collision
 
         solutions = list(self._pool.map(solve, range(self.num_envs)))
-        failed = [env for env, (path, _) in enumerate(solutions) if path is None]
+        failed = [env for env, (path, _, _) in enumerate(solutions) if path is None]
         if failed:
             raise UnreachableError("the robot can not follow the path in " + ", ".join(
-                f"environment {env}, it reached {solutions[env][1]} of {len(positions)} poses" for env in failed), failed)
-        return np.stack([path for path, _ in solutions], axis=1)
+                f"environment {env}, it reached {solutions[env][1]} of {len(positions)} poses" +
+                (f" and {solutions[env][2]}" if solutions[env][2] else "") for env in failed), failed)
+        return np.stack([path for path, _, _ in solutions], axis=1)
+
+    def _find_collision(self, data, path):
+        """A text with the first contact of a link of the arm with anything else, for objects at their initial places, or None"""
+        for joints in path:
+            data.qpos[self._qpos] = joints
+            mujoco.mj_kinematics(self.model, data)
+            mujoco.mj_comPos(self.model, data)
+            mujoco.mj_collision(self.model, data)
+            for contact in data.contact:
+                names = [self.model.body(self.model.geom_bodyid[geom]).name for geom in contact.geom]
+                if contact.dist < 0.0 and any(name.startswith("robot/") and not name.startswith("robot/gripper/") for name in names):
+                    return f"{names[0]} touches {names[1]}"
+        return None
 
     def _solve(self, data, position, matrix, joints, tolerance=1.0e-4, iterations=100):
         joints = np.array(joints, float)
@@ -383,18 +477,20 @@ class RobotSimulation:
 
     def _exchange(self):
         liquid, solid = self.liquid, self._solid
-        forces, torques = liquid.forces.numpy()[:, solid], liquid.torques.numpy()[:, solid]
+        forces, torques = (liquid.soft_forces, liquid.soft_torques) if self.is_soft else (liquid.forces, liquid.torques)
+        forces, torques = forces.numpy()[:, solid], torques.numpy()[:, solid]
         positions = self._center + liquid.translations.numpy()[:, solid]
         rotations = liquid.rotations.numpy()[:, solid].astype(float)
 
         def advance(env):
             data = self.data[env]
-            for k, body in enumerate(self._body):  # moved from the center to the mass center
-                arm = data.xpos[body] - data.xipos[body]
+            centers, _ = self._solid_poses(data)
+            for k, body in enumerate(self._coupled_body):  # moved from the center to the mass center
+                arm = centers[k] - data.xipos[body]
                 data.xfrc_applied[body] = np.concatenate((forces[env, k], torques[env, k] + np.cross(arm, forces[env, k])))
             mujoco.mj_step(self.model, data, self.substeps)
             mujoco.mj_kinematics(self.model, data)  # the positions at the end of the step
-            return data.xpos[self._body].copy(), data.xmat[self._body].reshape(-1, 3, 3).copy()
+            return self._solid_poses(data)
 
         targets = list(self._pool.map(advance, range(self.num_envs)))
         velocities, angular_velocities = liquid.velocities.numpy(), liquid.angular_velocities.numpy()
@@ -465,9 +561,9 @@ class RobotSimulation:
 
     def snapshot(self, env=0):
         """What is needed to draw the environment later, see :func:`hyle.drawing.draw`: the positions of the joints and of the liquid"""
-        positions = self.liquid.medium.ordered("Position").numpy()[env]
-        if "Active" in self.liquid.medium.names:
-            positions = positions[self.liquid.medium.ordered("Active").numpy()[env] > 0]
+        positions = self.particles.ordered("Position").numpy()[env]
+        if "Active" in self.particles.names:
+            positions = positions[self.particles.ordered("Active").numpy()[env] > 0]
         return self.data[env].qpos.copy(), positions.astype(np.float32)
 
     def render(self, env=0, camera=None, width=640, height=480):
@@ -478,5 +574,5 @@ class RobotSimulation:
         if self._renderer is None or (self._renderer.width, self._renderer.height) != (width, height):
             if self._renderer is not None:
                 self._renderer.close()
-            self._renderer = drawing.create_renderer(self.model, self.liquid.medium.particles_per_env, width, height)
+            self._renderer = drawing.create_renderer(self.model, self.particles.particles_per_env, width, height)
         return drawing.draw(self._renderer, self.model, self.data[env], self.snapshot(env)[1], self.liquid.spacing, camera, self.particle_color)
