@@ -368,7 +368,7 @@ class MaterialDynamics
     virtual void firstHalf(Real dt) = 0;
     virtual void secondHalf(Real dt) = 0;
     /** Of the material on the solids, changing with the acoustic steps and only with the advection steps. */
-    virtual StdVec<std::string> defineForces(Contact<> &solids_contact) = 0;
+    virtual StdVec<std::string> defineForces(Contact<> &solids_contact, EnvironmentMotionCK<Policy> &motion) = 0;
     virtual void acousticForces(Real dt) = 0;
     virtual void advectionForces() {};
     /** Of the soft body, in addition to the solids. */
@@ -382,9 +382,8 @@ class LiquidDynamics : public MaterialDynamics
     InteractionDynamicsCK<Policy, fluid_dynamics::AcousticStep2ndHalfWithWallRiemannCK> second_half_;
     InteractionDynamicsCK<Policy, fluid_dynamics::FreeSurfaceIndicationComplexSpatialTemporalCK> indicator_;
     UniquePtr<InteractionDynamicsCK<Policy, fluid_dynamics::ViscousForceWithWallCK>> viscous_force_;
-    UniquePtr<InteractionDynamicsCK<Policy, FSI::PressureForceOnStructure<fluid_dynamics::AcousticStep2ndHalf<
-                                                Contact<Wall, AcousticRiemannSolverCK, NoKernelCorrectionCK>>>>>
-        pressure_force_on_solids_;
+    UniquePtr<InteractionDynamicsCK<Policy, EnvironmentPressureForceCK<Contact<>>>> pressure_force_on_solids_;
+    UniquePtr<EnvironmentForceBalanceCK<Policy>> force_balance_;
     UniquePtr<InteractionDynamicsCK<Policy, FSI::ViscousForceFromFluid<Contact<WithUpdate, Viscosity, NoKernelCorrectionCK>>>>
         viscous_force_on_solids_;
 
@@ -411,15 +410,20 @@ class LiquidDynamics : public MaterialDynamics
     };
     virtual void firstHalf(Real dt) override { first_half_.exec(dt); };
     virtual void secondHalf(Real dt) override { second_half_.exec(dt); };
-    virtual StdVec<std::string> defineForces(Contact<> &solids_contact) override
+    virtual StdVec<std::string> defineForces(Contact<> &solids_contact, EnvironmentMotionCK<Policy> &motion) override
     {
-        pressure_force_on_solids_ = makeUnique<typename decltype(pressure_force_on_solids_)::element_type>(solids_contact);
+        pressure_force_on_solids_ = makeUnique<typename decltype(pressure_force_on_solids_)::element_type>(solids_contact, motion);
+        force_balance_ = makeUnique<EnvironmentForceBalanceCK<Policy>>(motion.getSPHBody(), motion.getEnvironments());
         if (!is_viscous_)
             return {"PressureForceFromFluid"};
         viscous_force_on_solids_ = makeUnique<typename decltype(viscous_force_on_solids_)::element_type>(solids_contact);
         return {"PressureForceFromFluid", "ViscousForceFromFluid"};
     };
-    virtual void acousticForces(Real dt) override { pressure_force_on_solids_->exec(dt); };
+    virtual void acousticForces(Real dt) override
+    {
+        pressure_force_on_solids_->exec(dt);
+        force_balance_->exec();
+    };
     virtual void advectionForces() override
     {
         if (viscous_force_on_solids_)
@@ -448,7 +452,7 @@ class GranularDynamics : public MaterialDynamics
         first_half_.exec(dt);
     };
     virtual void secondHalf(Real dt) override { second_half_.exec(dt); };
-    virtual StdVec<std::string> defineForces(Contact<> &solids_contact) override
+    virtual StdVec<std::string> defineForces(Contact<> &solids_contact, EnvironmentMotionCK<Policy> &motion) override
     {
         force_on_solids_ = makeUnique<typename decltype(force_on_solids_)::element_type>(solids_contact);
         return {"ForceFromGranular"};
@@ -701,7 +705,7 @@ class FluidEnvironments::Implementation
 
         Forces(SolidBody &solids, FluidBody &fluid, EnvironmentMotionCK<Policy> &motion, MaterialDynamics &dynamics)
             : contact_(solids, fluid), update_relation_(contact_),
-              total_(makeUnique<EnvironmentForceCK<Policy>>(motion, dynamics.defineForces(contact_))) {};
+              total_(makeUnique<EnvironmentForceCK<Policy>>(motion, dynamics.defineForces(contact_, motion))) {};
     };
     UniquePtr<Forces> forces_;
     UniquePtr<EnvironmentContactCK<Policy>> contact_force_; /**< with free solids */

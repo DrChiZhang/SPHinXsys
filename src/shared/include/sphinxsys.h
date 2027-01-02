@@ -58,6 +58,7 @@
 #include "environment_soft_body.h"
 #include "environment_soft_contact.h"
 #include "environment_state.h"
+#include "environment_surface_force.h"
 #include "parameterization.h"
 #include "particle_method_container.h"
 #include "sph_solver.h"

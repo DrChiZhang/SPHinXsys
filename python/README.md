@@ -150,8 +150,10 @@ the artificial speed of sound (`max_speed`), and the pressure is too high near t
 
 [validation/heave_decay.py](validation/heave_decay.py) releases a sphere above its floating position and
 [validation/compare_heave_decay.py](validation/compare_heave_decay.py) compares the motion with an experiment. The period is
-right within 5 %, but the motion is damped too much: the first trough is 16 to 24 % too small. This does not improve with
-a smaller spacing, and the cause is not known. Water at rest also keeps a velocity of some cm/s.
+right within 5 %, and the ratio of successive swings is 0.74 to 0.79 (experiment 0.73 to 0.74). For a drop height of 0.09 m, the
+curves nearly agree. For 0.15 m, where the sphere starts outside of the water, the first trough is 28 to 31 % too small, and
+for 0.03 m, which is only a few spacings, it is between 21 % too small and 31 % too large. With a spacing of 0.01 m, the sphere vibrates after
+about 1.5 s. Water at rest also keeps a velocity of some cm/s.
 
 [validation/granular_collapse.py](validation/granular_collapse.py) computes the collapse of a column of sand and compares the
 deposit with laws found in experiments. For a friction angle of 30 degrees and equal height and radius, the radius increases by 1.30
@@ -176,8 +178,12 @@ by 0.90. For 40 degrees, the height is 21 % too small, and the spreading depends
 - The granular material is a continuum: single grains, lumps and segregation are not computed.
   It sticks to all solids as if they were rough. Do not press it against a wall with a tool driven by given velocities:
   if it can not get out of the way, the simulation fails. Inlets are only for liquids.
-- Solids which move in a liquid feel a false resistance. It is proportional to the speed, increases with the pressure, i.e. with the depth,
-  and does not decrease with the spacing, see [validation/forced_heave.py](validation/forced_heave.py).
+- Solids which move slowly in a liquid still feel a small false resistance, which decreases with the spacing, see
+  [validation/forced_heave.py](validation/forced_heave.py). Several meters below the surface it is larger, and the added mass too small.
+- The pressure on solids is computed on the faces of their cubic cells. In each environment, the sum of the forces of the liquid on all solids is
+  exactly the opposite of that on the liquid, e.g. the weight of water in a cup. For this, a small difference is distributed over the wet surfaces.
+  If there are several containers, a small part of an error in one of them acts on the others. Soft bodies still use the force between pairs of particles.
+- Free solids with less than about 5 % of the density of the liquid are unstable.
 - Forces on solids have errors of some percent if these are about 8 spacings wide, and larger ones if they are smaller.
   Floating solids are up to half a spacing too high. Both errors decrease with the spacing.
 - The contact of solids is soft, and friction allows a slow creep. Solids moving with given velocities do not stop
